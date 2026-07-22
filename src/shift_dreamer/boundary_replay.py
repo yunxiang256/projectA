@@ -7,6 +7,8 @@ from typing import Any
 
 import numpy as np
 
+STATE_VERSION = 1
+
 
 class ReplayBoundaryError(RuntimeError):
     """Raised when no sampled sequence satisfies regime-safe invariants."""
@@ -42,8 +44,14 @@ class BoundaryAwareReplay:
         self._reject_oracle_keys(data)
         return self._replay.update(data)
 
+    def stats(self) -> dict[str, Any]:
+        stats = dict(self._replay.stats())
+        stats["rejected_samples"] = self.rejected_samples
+        return stats
+
     def save(self) -> dict[str, object]:
         return {
+            "version": STATE_VERSION,
             "replay": self._replay.save(),
             "rejected_samples": self.rejected_samples,
         }
@@ -51,7 +59,9 @@ class BoundaryAwareReplay:
     def load(self, data: Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
         if data is None:
             return self._replay.load(**kwargs)
-        if set(data) == {"replay", "rejected_samples"}:
+        if set(data) == {"version", "replay", "rejected_samples"}:
+            if data["version"] != STATE_VERSION:
+                raise ValueError("replay state version")
             rejected = data["rejected_samples"]
             if (
                 isinstance(rejected, bool)

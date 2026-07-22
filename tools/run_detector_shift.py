@@ -20,6 +20,7 @@ from shift_dreamer.benchmark.schedule import (
 )
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.experiments.identity import RunIdentity, config_digest, reserve_run
+from shift_dreamer.router import RouterConfig
 from shift_dreamer.upstream import require_verified_upstream
 
 
@@ -29,9 +30,20 @@ def detector_shift_config(
     steps: int,
     schedule: ShiftSchedule,
     detector_config: DetectorConfig,
+    router_config: RouterConfig | None = None,
+    boundary_replay: bool = False,
 ) -> dict[str, Any]:
+    if router_config is not None:
+        method = (
+            "shift-dreamer-adapter-replay"
+            if boundary_replay else "shift-dreamer-adapter"
+        )
+    elif boundary_replay:
+        method = "dreamerv3-detector-replay"
+    else:
+        method = "dreamerv3-online-detector"
     return {
-        "method": "dreamerv3-online-detector",
+        "method": method,
         "configs": ["dmc_proprio", "debug"],
         "task": task,
         "seed": seed,
@@ -42,6 +54,8 @@ def detector_shift_config(
         "schedule": schedule.to_config(),
         "schedule_digest": schedule_digest(schedule),
         "detector_config": asdict(detector_config),
+        "router_config": asdict(router_config) if router_config is not None else None,
+        "boundary_replay": boundary_replay,
     }
 
 
@@ -53,13 +67,15 @@ def run_detector_shift(
     steps: int,
     schedule: ShiftSchedule,
     detector_config: DetectorConfig,
+    router_config: RouterConfig | None = None,
+    boundary_replay: bool = False,
 ) -> tuple[int, Path]:
     require_verified_upstream(upstream)
     config = detector_shift_config(
-        task, seed, steps, schedule, detector_config
+        task, seed, steps, schedule, detector_config, router_config, boundary_replay
     )
     identity = RunIdentity(
-        "dreamerv3-online-detector",
+        str(config["method"]),
         task,
         seed,
         config_digest(config),
@@ -75,6 +91,12 @@ def run_detector_shift(
         json.dumps(asdict(detector_config), indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+    adapter_path = run_dir / "adapter_config.json"
+    if router_config is not None:
+        adapter_path.write_text(
+            json.dumps(asdict(router_config), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
     command = [
         sys.executable,
         "-m",
@@ -87,6 +109,12 @@ def run_detector_shift(
         str(run_dir.resolve()),
         "--detector-config",
         str(detector_path.resolve()),
+    ]
+    if router_config is not None:
+        command.extend(["--adapter-config", str(adapter_path.resolve())])
+    if boundary_replay:
+        command.append("--boundary-replay")
+    command.extend([
         "--",
         "--configs",
         "dmc_proprio",
@@ -105,7 +133,7 @@ def run_detector_shift(
         "cuda",
         "--logger.outputs",
         "jsonl",
-    ]
+    ])
     environment = os.environ.copy()
     environment.setdefault("MUJOCO_GL", "egl")
     result = subprocess.run(command, check=False, env=environment)
@@ -129,6 +157,7 @@ def _schedule_from_args(args: argparse.Namespace) -> ShiftSchedule:
 
 def main() -> int:
     defaults = DetectorConfig()
+    adapter_defaults = RouterConfig(context_dim=3)
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--upstream", type=Path, default=Path("third_party/dreamerv3_upstream")
@@ -159,6 +188,21 @@ def main() -> int:
     parser.add_argument("--min-dwell", type=int, default=defaults.min_dwell)
     parser.add_argument("--cooldown", type=int, default=defaults.cooldown)
     parser.add_argument("--hysteresis", type=float, default=defaults.hysteresis)
+    parser.add_argument("--enable-adapters", action="store_true")
+    parser.add_argument(
+        "--adapter-capacity", type=int, default=adapter_defaults.capacity
+    )
+    parser.add_argument("--adapter-top-k", type=int, default=adapter_defaults.top_k)
+    parser.add_argument("--adapter-rank", type=int, default=adapter_defaults.rank)
+    parser.add_argument(
+        "--adapter-novelty-threshold",
+        type=float,
+        default=adapter_defaults.novelty_threshold,
+    )
+    parser.add_argument(
+        "--adapter-temperature", type=float, default=adapter_defaults.temperature
+    )
+    parser.add_argument("--boundary-replay", action="store_true")
     args = parser.parse_args()
     detector_config = DetectorConfig(
         warmup_steps=args.warmup_steps,
@@ -168,6 +212,19 @@ def main() -> int:
         cooldown=args.cooldown,
         hysteresis=args.hysteresis,
     )
+    if args.adapter_top_k > 2:
+        parser.error("runtime adapter top_k must be at most two")
+    router_config = (
+        RouterConfig(
+            capacity=args.adapter_capacity,
+            top_k=args.adapter_top_k,
+            context_dim=3,
+            rank=args.adapter_rank,
+            novelty_threshold=args.adapter_novelty_threshold,
+            temperature=args.adapter_temperature,
+        )
+        if args.enable_adapters else None
+    )
     returncode, run_dir = run_detector_shift(
         args.upstream,
         args.output_root,
@@ -176,6 +233,8 @@ def main() -> int:
         args.steps,
         _schedule_from_args(args),
         detector_config,
+        router_config=router_config,
+        boundary_replay=args.boundary_replay,
     )
     print(run_dir)
     return returncode

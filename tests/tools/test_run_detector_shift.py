@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from shift_dreamer.benchmark.schedule import abrupt_schedule, schedule_digest
 from shift_dreamer.detector import DetectorConfig
+from shift_dreamer.router import RouterConfig
 from tools.run_detector_shift import run_detector_shift
 
 
@@ -50,3 +51,45 @@ def test_detector_launcher_persists_config_and_enables_entrypoint(
     assert captured["check"] is False
     assert captured["env"]["MUJOCO_GL"] == "egl"
     assert (run_dir / "exit_code.txt").read_text() == "0\n"
+
+
+def test_detector_launcher_enables_adapter_and_boundary_replay_explicitly(
+    tmp_path: Path, monkeypatch
+) -> None:
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        "tools.run_detector_shift.require_verified_upstream", lambda _root: None
+    )
+
+    def fake_run(command, check, env):
+        captured.update(command=command, check=check, env=env)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("tools.run_detector_shift.subprocess.run", fake_run)
+    router_config = RouterConfig(
+        capacity=8, top_k=2, context_dim=3, rank=8, novelty_threshold=0.2
+    )
+
+    returncode, run_dir = run_detector_shift(
+        tmp_path / "upstream",
+        tmp_path / "outputs",
+        "dmc_cartpole_swingup",
+        0,
+        500,
+        abrupt_schedule("mass", 250, 1.5),
+        DetectorConfig(),
+        router_config=router_config,
+        boundary_replay=True,
+    )
+
+    config = json.loads((run_dir / "config.json").read_text())
+    command = captured["command"]
+    assert returncode == 0
+    assert config["method"] == "shift-dreamer-adapter-replay"
+    assert config["router_config"] == asdict(router_config)
+    assert config["boundary_replay"] is True
+    assert json.loads((run_dir / "adapter_config.json").read_text()) == asdict(
+        router_config
+    )
+    assert "--adapter-config" in command
+    assert "--boundary-replay" in command

@@ -18,6 +18,7 @@ class RouterConfig:
     capacity: int = 8
     top_k: int = 2
     context_dim: int = 8
+    rank: int = 8
     novelty_threshold: float = 0.2
     temperature: float = 1.0
 
@@ -28,6 +29,8 @@ class RouterConfig:
             raise ValueError("top_k must be between one and capacity")
         if self.context_dim <= 0:
             raise ValueError("context_dim must be positive")
+        if self.rank <= 0:
+            raise ValueError("rank must be positive")
         if not np.isfinite(self.novelty_threshold):
             raise ValueError("novelty_threshold must be finite")
         if not np.isfinite(self.temperature) or self.temperature <= 0:
@@ -49,7 +52,7 @@ class SparseLikelihoodRouter:
             AdapterBankConfig(
                 capacity=self.config.capacity,
                 feature_dim=self.config.context_dim,
-                rank=1,
+                rank=self.config.rank,
                 top_k=self.config.top_k,
             )
         )

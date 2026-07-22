@@ -31,6 +31,9 @@ class FakeReplay:
     def save(self):
         return {"saved": True}
 
+    def stats(self):
+        return {"size": 1}
+
     def load(self, data=None, directory=None, amount=None):
         self.loaded = (data, directory, amount)
 
@@ -73,3 +76,24 @@ def test_replay_delegates_mutations_and_rejects_oracle_keys() -> None:
 
     with pytest.raises(ValueError, match="oracle metadata"):
         replay.sample(1)
+
+
+def test_replay_state_is_versioned_and_reports_rejections() -> None:
+    inner = FakeReplay([])
+    replay = BoundaryAwareReplay(inner)
+    replay.rejected_samples = 3
+
+    state = replay.save()
+    assert state == {
+        "version": 1,
+        "replay": {"saved": True},
+        "rejected_samples": 3,
+    }
+
+    restored_inner = FakeReplay([])
+    restored = BoundaryAwareReplay(restored_inner)
+    restored.load(state)
+
+    assert restored.rejected_samples == 3
+    assert restored_inner.loaded == ({"saved": True}, None, None)
+    assert restored.stats() == {"size": 1, "rejected_samples": 3}

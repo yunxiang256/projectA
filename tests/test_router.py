@@ -61,3 +61,11 @@ def test_router_state_round_trip() -> None:
     restored.load_state_dict(state)
 
     assert restored.state_dict() == state
+
+
+def test_router_preserves_configured_adapter_rank() -> None:
+    router = SparseLikelihoodRouter(
+        RouterConfig(capacity=2, top_k=2, context_dim=3, rank=4)
+    )
+
+    assert router.bank.config.rank == 4

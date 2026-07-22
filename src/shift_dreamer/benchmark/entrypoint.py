@@ -12,9 +12,11 @@ from typing import Any
 
 from shift_dreamer.benchmark.env import ShiftedEnv
 from shift_dreamer.benchmark.schedule import ShiftSchedule, schedule_from_config
+from shift_dreamer.boundary_replay import BoundaryAwareReplay
 from shift_dreamer.detecting_agent import DetectingAgent
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.online_residuals import make_residual_agent_class
+from shift_dreamer.router import RouterConfig
 from shift_dreamer.upstream import require_verified_upstream
 
 DETECTOR_CONFIG_FIELDS = (
@@ -24,6 +26,14 @@ DETECTOR_CONFIG_FIELDS = (
     "min_dwell",
     "cooldown",
     "hysteresis",
+)
+ROUTER_CONFIG_FIELDS = (
+    "capacity",
+    "top_k",
+    "context_dim",
+    "rank",
+    "novelty_threshold",
+    "temperature",
 )
 
 
@@ -59,11 +69,44 @@ def detector_config_from_file(path: Path) -> DetectorConfig:
     return DetectorConfig(**raw)
 
 
+
+def router_config_from_file(path: Path) -> RouterConfig:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or set(raw) != set(ROUTER_CONFIG_FIELDS):
+        raise ValueError(
+            "adapter config must contain exactly: "
+            + ", ".join(ROUTER_CONFIG_FIELDS)
+        )
+    config = RouterConfig(**raw)
+    if config.top_k > 2:
+        raise ValueError("runtime adapter top_k must be at most two")
+    return config
+
+
+def patch_upstream_make_replay(
+    module: Any,
+    max_attempts: int = 32,
+) -> None:
+    original_make_replay = module.make_replay
+
+    def make_replay(config: Any, folder: str, mode: str = "train") -> Any:
+        try:
+            replay = original_make_replay(config, folder, mode)
+        except Exception:
+            module.make_replay = original_make_replay
+            raise
+        if mode != "train":
+            return replay
+        return BoundaryAwareReplay(replay, max_attempts=max_attempts)
+
+    module.make_replay = make_replay
+
 def patch_upstream_make_agent(
     module: Any,
     agent_module: Any,
     detector_config: DetectorConfig,
     event_path: Path,
+    router_config: RouterConfig | None = None,
 ) -> None:
     original_make_agent = module.make_agent
     original_agent_class = agent_module.Agent
@@ -77,7 +120,9 @@ def patch_upstream_make_agent(
             agent_module.Agent = original_agent_class
         if getattr(config, "random_agent", False):
             raise ValueError("online residual detector requires a DreamerV3 agent")
-        return DetectingAgent(agent, detector_config, event_path)
+        return DetectingAgent(
+            agent, detector_config, event_path, router_config=router_config
+        )
 
     module.make_agent = make_agent
 
@@ -88,9 +133,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--schedule", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--detector-config", type=Path)
+    parser.add_argument("--adapter-config", type=Path)
+    parser.add_argument("--boundary-replay", action="store_true")
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
 
+    if (args.adapter_config is not None or args.boundary_replay) and (
+        args.detector_config is None
+    ):
+        parser.error("adapters and boundary replay require --detector-config")
     upstream = args.upstream.resolve()
     require_verified_upstream(upstream)
     schedule_config = json.loads(args.schedule.read_text(encoding="utf-8"))
@@ -101,13 +152,20 @@ def main(argv: list[str] | None = None) -> int:
     patch_upstream_make_env(module, schedule, run_dir)
     if args.detector_config is not None:
         detector_config = detector_config_from_file(args.detector_config.resolve())
+        router_config = (
+            router_config_from_file(args.adapter_config.resolve())
+            if args.adapter_config is not None else None
+        )
         agent_module = importlib.import_module("dreamerv3.agent")
         patch_upstream_make_agent(
             module,
             agent_module,
             detector_config,
             run_dir / "detector" / "events.jsonl",
+            router_config=router_config,
         )
+        if args.boundary_replay:
+            patch_upstream_make_replay(module)
 
     arguments = list(args.arguments)
     if arguments and arguments[0] == "--":

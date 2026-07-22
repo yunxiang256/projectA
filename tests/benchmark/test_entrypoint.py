@@ -3,17 +3,22 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from shift_dreamer.benchmark.entrypoint import (
     patch_upstream_make_agent,
     patch_upstream_make_env,
+    patch_upstream_make_replay,
+    router_config_from_file,
 )
 from shift_dreamer.benchmark.schedule import (
     abrupt_schedule,
     schedule_from_config,
 )
+from shift_dreamer.boundary_replay import BoundaryAwareReplay
 from shift_dreamer.detecting_agent import DetectingAgent
 from shift_dreamer.detector import DetectorConfig
+from shift_dreamer.router import RouterConfig
 
 
 class FakeDMC:
@@ -83,6 +88,7 @@ def test_patch_upstream_make_agent_is_opt_in_and_restores_class(
     wrapped = module.make_agent(SimpleNamespace())
 
     assert isinstance(wrapped, DetectingAgent)
+    assert wrapped._router_config is None
     assert seen["class"] is not original_class
     assert agent_module.Agent is original_class
 
@@ -109,3 +115,76 @@ def test_patch_upstream_make_agent_restores_class_on_error(tmp_path: Path) -> No
     else:
         raise AssertionError("expected construction failure")
     assert agent_module.Agent is original_class
+
+
+def test_router_config_file_is_exact_and_runtime_top_k_is_bounded(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "adapter.json"
+    raw = {
+        "capacity": 8,
+        "top_k": 2,
+        "context_dim": 3,
+        "rank": 8,
+        "novelty_threshold": 0.2,
+        "temperature": 1.0,
+    }
+    path.write_text(json.dumps(raw), encoding="utf-8")
+
+    assert router_config_from_file(path) == RouterConfig(**raw)
+
+    raw["top_k"] = 3
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ValueError, match="at most two"):
+        router_config_from_file(path)
+
+
+def test_patch_upstream_make_replay_wraps_train_only() -> None:
+    created = []
+
+    def make_replay(_config, folder, mode="train"):
+        replay = SimpleNamespace(folder=folder, mode=mode)
+        created.append(replay)
+        return replay
+
+    module = SimpleNamespace(make_replay=make_replay)
+    patch_upstream_make_replay(module, max_attempts=7)
+
+    train = module.make_replay(SimpleNamespace(), "replay", "train")
+    report = module.make_replay(SimpleNamespace(), "report", "report")
+
+    assert isinstance(train, BoundaryAwareReplay)
+    assert train.max_attempts == 7
+    assert report is created[1]
+
+
+def test_patch_upstream_make_replay_restores_factory_on_error() -> None:
+    def make_replay(_config, _folder, mode="train"):
+        del mode
+        raise RuntimeError("construction failed")
+
+    module = SimpleNamespace(make_replay=make_replay)
+    patch_upstream_make_replay(module)
+
+    with pytest.raises(RuntimeError, match="construction failed"):
+        module.make_replay(SimpleNamespace(), "replay")
+    assert module.make_replay is make_replay
+
+
+def test_patch_upstream_make_agent_enables_router_explicitly(tmp_path: Path) -> None:
+    original_class = type("OriginalAgent", (), {})
+    agent_module = SimpleNamespace(Agent=original_class)
+    module = SimpleNamespace(make_agent=lambda _config: object())
+    router_config = RouterConfig(capacity=2, top_k=2, context_dim=3)
+
+    patch_upstream_make_agent(
+        module,
+        agent_module,
+        DetectorConfig(),
+        tmp_path / "events.jsonl",
+        router_config=router_config,
+    )
+    wrapped = module.make_agent(SimpleNamespace(random_agent=False))
+
+    assert isinstance(wrapped, DetectingAgent)
+    assert wrapped._router_config == router_config
