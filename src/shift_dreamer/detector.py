@@ -8,6 +8,26 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 CHANNELS = ("dynamics", "observation", "reward")
+CONFIG_FIELDS = (
+    "warmup_steps",
+    "threshold",
+    "drift",
+    "min_dwell",
+    "cooldown",
+    "hysteresis",
+)
+CHANNEL_STATE_FIELDS = ("count", "mean", "m2", "cusum")
+STATE_FIELDS = (
+    "version",
+    "config",
+    "channels",
+    "last_step",
+    "last_boundary",
+    "armed",
+    "stable_count",
+    "rebaseline_values",
+)
+STATE_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -86,6 +106,68 @@ class MultiChannelCUSUM:
             channel: deque(maxlen=self.config.min_dwell) for channel in CHANNELS
         }
 
+    def state_dict(self) -> dict[str, object]:
+        return {
+            "version": STATE_VERSION,
+            "config": {
+                "warmup_steps": self.config.warmup_steps,
+                "threshold": self.config.threshold,
+                "drift": self.config.drift,
+                "min_dwell": self.config.min_dwell,
+                "cooldown": self.config.cooldown,
+                "hysteresis": self.config.hysteresis,
+            },
+            "channels": {
+                channel: {
+                    "count": channel_state.count,
+                    "mean": channel_state.mean,
+                    "m2": channel_state.m2,
+                    "cusum": channel_state.cusum,
+                }
+                for channel, channel_state in self._channels.items()
+            },
+            "last_step": self._last_step,
+            "last_boundary": self._last_boundary,
+            "armed": self._armed,
+            "stable_count": self._stable_count,
+            "rebaseline_values": {
+                channel: list(values)
+                for channel, values in self._rebaseline_values.items()
+            },
+        }
+
+    def load_state_dict(self, state: Mapping[str, object]) -> None:
+        self._require_exact_keys(state, STATE_FIELDS, "detector state")
+        version = self._require_int(state["version"], "detector state version")
+        if version != STATE_VERSION:
+            raise ValueError("detector state version")
+
+        config = self._parse_config(state["config"])
+        if config != self.config:
+            raise ValueError("detector state config")
+
+        channels = self._parse_channels(state["channels"])
+        last_step = self._require_int(
+            state["last_step"], "detector state last_step", minimum=-1
+        )
+        last_boundary = self._require_int(
+            state["last_boundary"], "detector state last_boundary"
+        )
+        armed = self._require_bool(state["armed"], "detector state armed")
+        stable_count = self._require_int(
+            state["stable_count"], "detector state stable_count", minimum=0
+        )
+        rebaseline_values = self._parse_rebaseline_values(
+            state["rebaseline_values"]
+        )
+
+        self._channels = channels
+        self._last_step = last_step
+        self._last_boundary = last_boundary
+        self._armed = armed
+        self._stable_count = stable_count
+        self._rebaseline_values = rebaseline_values
+
     def update(self, residuals: Mapping[str, float], step: int) -> DetectorEvent:
         self._validate_input(residuals, step)
         self._last_step = step
@@ -163,6 +245,126 @@ class MultiChannelCUSUM:
             boundary=boundary,
             diagnostics=diagnostics,
         )
+
+    @staticmethod
+    def _require_exact_keys(
+        value: Mapping[str, object], expected: tuple[str, ...], label: str
+    ) -> None:
+        if set(value) != set(expected):
+            raise ValueError(label)
+
+    @staticmethod
+    def _require_mapping(value: object, label: str) -> Mapping[str, object]:
+        if not isinstance(value, Mapping):
+            raise ValueError(label)
+        return value
+
+    @staticmethod
+    def _require_bool(value: object, label: str) -> bool:
+        if not isinstance(value, bool):
+            raise ValueError(label)
+        return value
+
+    @staticmethod
+    def _require_int(
+        value: object, label: str, *, minimum: int | None = None
+    ) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(label)
+        if minimum is not None and value < minimum:
+            raise ValueError(label)
+        return value
+
+    @staticmethod
+    def _require_float(
+        value: object, label: str, *, minimum: float | None = None
+    ) -> float:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ValueError(label)
+        parsed = float(value)
+        if not math.isfinite(parsed):
+            raise ValueError(label)
+        if minimum is not None and parsed < minimum:
+            raise ValueError(label)
+        return parsed
+
+    def _parse_config(self, value: object) -> DetectorConfig:
+        config = self._require_mapping(value, "detector state config")
+        self._require_exact_keys(config, CONFIG_FIELDS, "detector state config")
+        return DetectorConfig(
+            warmup_steps=self._require_int(
+                config["warmup_steps"], "detector state config", minimum=0
+            ),
+            threshold=self._require_float(
+                config["threshold"], "detector state config", minimum=0.0
+            ),
+            drift=self._require_float(
+                config["drift"], "detector state config", minimum=0.0
+            ),
+            min_dwell=self._require_int(
+                config["min_dwell"], "detector state config", minimum=1
+            ),
+            cooldown=self._require_int(
+                config["cooldown"], "detector state config", minimum=0
+            ),
+            hysteresis=self._require_float(
+                config["hysteresis"], "detector state config"
+            ),
+        )
+
+    def _parse_channels(self, value: object) -> dict[str, _ChannelState]:
+        channels = self._require_mapping(value, "detector state channels")
+        self._require_exact_keys(channels, CHANNELS, "detector state channels")
+        parsed = {}
+        for channel in CHANNELS:
+            channel_state = self._require_mapping(
+                channels[channel], "detector state channels"
+            )
+            self._require_exact_keys(
+                channel_state, CHANNEL_STATE_FIELDS, "detector state channels"
+            )
+            parsed[channel] = _ChannelState(
+                count=self._require_int(
+                    channel_state["count"], "detector state channels", minimum=0
+                ),
+                mean=self._require_float(
+                    channel_state["mean"], "detector state channels"
+                ),
+                m2=self._require_float(
+                    channel_state["m2"], "detector state channels", minimum=0.0
+                ),
+                cusum=self._require_float(
+                    channel_state["cusum"], "detector state channels", minimum=0.0
+                ),
+            )
+        return parsed
+
+    def _parse_rebaseline_values(
+        self, value: object
+    ) -> dict[str, deque[float]]:
+        rebaseline_values = self._require_mapping(
+            value, "detector state rebaseline_values"
+        )
+        self._require_exact_keys(
+            rebaseline_values, CHANNELS, "detector state rebaseline_values"
+        )
+        parsed = {}
+        for channel in CHANNELS:
+            raw_values = rebaseline_values[channel]
+            if isinstance(raw_values, str) or not isinstance(raw_values, list):
+                raise ValueError("detector state rebaseline_values")
+            if len(raw_values) > self.config.min_dwell:
+                raise ValueError("detector state rebaseline_values")
+            parsed[channel] = deque(
+                (
+                    self._require_float(
+                        raw_value, "detector state rebaseline_values"
+                    )
+                    for raw_value in raw_values
+                ),
+                maxlen=self.config.min_dwell,
+            )
+        return parsed
 
     @staticmethod
     def _sigmoid(value: float) -> float:

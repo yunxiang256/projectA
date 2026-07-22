@@ -131,3 +131,38 @@ def test_change_probability_is_stable_for_large_threshold() -> None:
     event = detector.update(residuals(0.0), 0)
 
     assert event.change_probability == 0.0
+
+
+def test_detector_state_round_trip_preserves_future_events() -> None:
+    config = DetectorConfig(
+        warmup_steps=10,
+        threshold=5.0,
+        drift=0.5,
+        min_dwell=5,
+        cooldown=10,
+    )
+    detector = MultiChannelCUSUM(config)
+    for step in range(50):
+        value = 0.1 if step < 20 else 5.0
+        detector.update(residuals(dynamics=value), step)
+
+    restored = MultiChannelCUSUM(config)
+    restored.load_state_dict(detector.state_dict())
+
+    assert restored.state_dict() == detector.state_dict()
+    for step in range(50, 80):
+        value = 5.0 if step < 60 else 9.0
+        assert restored.update(residuals(dynamics=value), step) == detector.update(
+            residuals(dynamics=value), step
+        )
+
+
+def test_detector_state_rejects_missing_channels() -> None:
+    detector = MultiChannelCUSUM()
+    state = detector.state_dict()
+    channels = dict(state["channels"])
+    channels.pop("reward")
+    state["channels"] = channels
+
+    with pytest.raises(ValueError, match="detector state channels"):
+        detector.load_state_dict(state)
