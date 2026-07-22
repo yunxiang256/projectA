@@ -31,6 +31,11 @@ DETECTOR_SPACE_SPECS = {
     "detector/reward_cusum": elements.Space(np.float32),
     "detector/armed": elements.Space(bool),
     "detector/cooldown_remaining": elements.Space(np.float32),
+    "adapter/id_0": elements.Space(np.int32),
+    "adapter/id_1": elements.Space(np.int32),
+    "adapter/weight_0": elements.Space(np.float32),
+    "adapter/weight_1": elements.Space(np.float32),
+    "adapter/event": elements.Space(np.uint8),
 }
 
 

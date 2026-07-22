@@ -2,10 +2,12 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from shift_dreamer.detecting_agent import DetectingAgent
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.online_residuals import RESIDUAL_KEYS
+from shift_dreamer.router import RouterConfig
 
 
 class FakeInnerAgent:
@@ -47,6 +49,12 @@ def config() -> DetectorConfig:
         drift=0.0,
         min_dwell=1,
         cooldown=10,
+    )
+
+
+def router_config() -> RouterConfig:
+    return RouterConfig(
+        capacity=2, top_k=2, context_dim=3, novelty_threshold=0.2
     )
 
 
@@ -100,6 +108,61 @@ def test_facade_checkpoint_round_trip_restores_detector_state(tmp_path: Path) ->
     assert second.save()["shift_detector"] == saved["shift_detector"]
 
 
+def test_facade_checkpoint_round_trip_restores_router_state(tmp_path: Path) -> None:
+    first_inner = FakeInnerAgent()
+    first = DetectingAgent(
+        first_inner,
+        config(),
+        tmp_path / "first.jsonl",
+        router_config=router_config(),
+    )
+    first_carry = first.init_policy(2)
+    first_carry, _, _ = first.policy(first_carry, observations([True, True]))
+    first.policy(first_carry, observations([False, False]))
+    saved = first.save()
+
+    second_inner = FakeInnerAgent()
+    second = DetectingAgent(
+        second_inner,
+        config(),
+        tmp_path / "second.jsonl",
+        router_config=router_config(),
+    )
+    second.load(saved)
+    second_carry = second.init_policy(2)
+
+    shift_state = saved["shift_detector"]
+    assert isinstance(shift_state, dict)
+    assert len(shift_state["routers"]) == 2
+    assert second.save()["shift_detector"] == shift_state
+
+    second_inner.calls = first_inner.calls
+    _, _, first_output = first.policy(first_carry, observations([False, False]))
+    _, _, second_output = second.policy(
+        second_carry, observations([False, False])
+    )
+    for key in ("adapter/id_0", "adapter/id_1", "adapter/event"):
+        assert second_output[key].tolist() == first_output[key].tolist()
+
+
+def test_facade_rejects_router_checkpoint_batch_mismatch(tmp_path: Path) -> None:
+    facade = DetectingAgent(
+        FakeInnerAgent(), config(), tmp_path / "first.jsonl", router_config()
+    )
+    facade.init_policy(2)
+    saved = facade.save()
+    shift_state = saved["shift_detector"]
+    assert isinstance(shift_state, dict)
+    shift_state["routers"] = shift_state["routers"][:1]
+
+    restored = DetectingAgent(
+        FakeInnerAgent(), config(), tmp_path / "second.jsonl", router_config()
+    )
+    restored.load(saved)
+    with pytest.raises(ValueError, match="router batch size"):
+        restored.init_policy(2)
+
+
 def test_facade_rejects_residual_batch_shape(tmp_path: Path) -> None:
     inner = FakeInnerAgent()
     facade = DetectingAgent(inner, config(), tmp_path / "events.jsonl")
@@ -116,3 +179,20 @@ def test_facade_rejects_residual_batch_shape(tmp_path: Path) -> None:
         assert str(error) == "residual batches must be scalar per environment"
     else:
         raise AssertionError("expected scalar residual validation")
+
+
+def test_facade_emits_oracle_free_adapter_route(tmp_path: Path) -> None:
+    facade = DetectingAgent(
+        FakeInnerAgent(),
+        config(),
+        tmp_path / "events.jsonl",
+        router_config=router_config(),
+    )
+    carry = facade.init_policy(2)
+    carry, _, _ = facade.policy(carry, observations([True, True]))
+    _, _, output = facade.policy(carry, observations([False, False]))
+
+    assert output["adapter/id_0"].tolist() == [0, 0]
+    assert output["adapter/id_1"].tolist() == [-1, -1]
+    assert output["adapter/weight_0"].tolist() == [1.0, 1.0]
+    assert output["adapter/event"].tolist() == [1, 1]

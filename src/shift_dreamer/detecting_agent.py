@@ -11,6 +11,7 @@ import numpy as np
 
 from shift_dreamer.detector import CHANNELS, DetectorConfig, MultiChannelCUSUM
 from shift_dreamer.online_residuals import RESIDUAL_KEYS
+from shift_dreamer.router import RouterConfig, SparseLikelihoodRouter
 
 DOMINANT_CHANNEL_CODES = {
     "mixed": 0,
@@ -29,6 +30,7 @@ class DetectingAgent:
         agent: Any,
         config: DetectorConfig,
         event_path: Path,
+        router_config: RouterConfig | None = None,
     ) -> None:
         self._agent = agent
         self.config = config
@@ -38,6 +40,8 @@ class DetectingAgent:
         self._regimes: list[int] = []
         self._pending_state: Mapping[str, object] | None = None
         self._event_file: Any = None
+        self._router_config = router_config
+        self._routers: list[SparseLikelihoodRouter] = []
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._agent, name)
@@ -56,9 +60,11 @@ class DetectingAgent:
         values = self._residual_batches(upstream_outs, batch_size)
         outputs = dict(upstream_outs)
         detector_outputs = self._empty_outputs(batch_size)
+        adapter_outputs = self._empty_adapter_outputs(batch_size)
         for index in range(batch_size):
             if first[index]:
                 self._fill_empty_event(detector_outputs, index)
+                self._fill_empty_adapter(adapter_outputs, index)
                 continue
             self._steps[index] += 1
             event = self._detectors[index].update(
@@ -68,8 +74,10 @@ class DetectingAgent:
             if event.boundary:
                 self._regimes[index] += 1
             self._fill_event(detector_outputs, index, event)
+            self._fill_route(adapter_outputs, index, values, self._steps[index])
             self._write_event(index, values, event)
         outputs.update(detector_outputs)
+        outputs.update(adapter_outputs)
         return carry, acts, outputs
 
     def save(self) -> dict[str, object]:
@@ -81,6 +89,10 @@ class DetectingAgent:
                 "steps": list(self._steps),
                 "regimes": list(self._regimes),
                 "detectors": [detector.state_dict() for detector in self._detectors],
+                "routers": (
+                    [router.state_dict() for router in self._routers]
+                    if self._router_config is not None else None
+                ),
             }
         return {
             "base_agent": self._agent.save(),
@@ -118,6 +130,10 @@ class DetectingAgent:
             ]
             self._steps = [-1] * batch_size
             self._regimes = [0] * batch_size
+            self._routers = (
+                [SparseLikelihoodRouter(self._router_config) for _ in range(batch_size)]
+                if self._router_config is not None else []
+            )
             return
         state = self._pending_state
         version = state.get("version")
@@ -126,6 +142,7 @@ class DetectingAgent:
         raw_steps = state.get("steps")
         raw_regimes = state.get("regimes")
         raw_detectors = state.get("detectors")
+        raw_routers = state.get("routers")
         if not isinstance(raw_steps, list) or not isinstance(raw_regimes, list):
             raise ValueError("shift_detector checkpoint counters")
         if not isinstance(raw_detectors, list) or len(raw_steps) != batch_size:
@@ -149,15 +166,32 @@ class DetectingAgent:
             for value in raw_regimes
         ):
             raise ValueError("shift_detector checkpoint counters")
+        routers: list[SparseLikelihoodRouter] = []
+        if self._router_config is None:
+            if raw_routers is not None:
+                raise ValueError("shift_detector checkpoint router configuration")
+        else:
+            if not isinstance(raw_routers, list) or len(raw_routers) != batch_size:
+                raise ValueError("shift_detector checkpoint router batch size")
+            routers = [
+                SparseLikelihoodRouter(self._router_config)
+                for _ in range(batch_size)
+            ]
+            for router, raw_router in zip(routers, raw_routers, strict=True):
+                if not isinstance(raw_router, Mapping):
+                    raise ValueError("shift_detector checkpoint router")
+                router.load_state_dict(raw_router)
         self._detectors = detectors
         self._steps = list(raw_steps)
         self._regimes = list(raw_regimes)
+        self._routers = routers
         self._pending_state = None
 
     def _clear_detectors(self) -> None:
         self._detectors = []
         self._steps = []
         self._regimes = []
+        self._routers = []
         self._pending_state = None
 
     @staticmethod
@@ -192,6 +226,44 @@ class DetectingAgent:
             outputs[f"detector/{channel}_z"] = np.zeros(batch_size, np.float32)
             outputs[f"detector/{channel}_cusum"] = np.zeros(batch_size, np.float32)
         return outputs
+
+    @staticmethod
+    def _empty_adapter_outputs(batch_size: int) -> dict[str, np.ndarray]:
+        return {
+            "adapter/id_0": np.full(batch_size, -1, np.int32),
+            "adapter/id_1": np.full(batch_size, -1, np.int32),
+            "adapter/weight_0": np.zeros(batch_size, np.float32),
+            "adapter/weight_1": np.zeros(batch_size, np.float32),
+            "adapter/event": np.zeros(batch_size, np.uint8),
+        }
+
+    @staticmethod
+    def _fill_empty_adapter(outputs: dict[str, np.ndarray], index: int) -> None:
+        outputs["adapter/id_0"][index] = -1
+        outputs["adapter/id_1"][index] = -1
+        outputs["adapter/event"][index] = 0
+
+    def _fill_route(
+        self,
+        outputs: dict[str, np.ndarray],
+        index: int,
+        values: Mapping[str, np.ndarray],
+        step: int,
+    ) -> None:
+        if not self._routers:
+            return
+        context = np.asarray(
+            [values[channel][index] for channel in CHANNELS], np.float32
+        )
+        decision = self._routers[index].route(context, None, step)
+        for slot, adapter_id in enumerate(decision.adapter_ids):
+            outputs[f"adapter/id_{slot}"][index] = adapter_id
+            outputs[f"adapter/weight_{slot}"][index] = decision.weights[slot]
+        raw_event = decision.event.get("event")
+        event = raw_event if isinstance(raw_event, str) else ""
+        outputs["adapter/event"][index] = {
+            "allocate": 1, "reuse": 2, "merge": 3
+        }.get(event, 0)
 
     def _fill_empty_event(self, outputs: dict[str, np.ndarray], index: int) -> None:
         state = self._detectors[index].state_dict()
