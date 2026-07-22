@@ -69,7 +69,7 @@ class SparseLikelihoodRouter:
         context = np.asarray(context, np.float32)
         scores = self._scores(context, predictive_scores)
         active = np.flatnonzero(self.bank.active)
-        best = float(scores[active[0]]) if len(active) else -np.inf
+        best = float(np.max(scores[active])) if len(active) else -np.inf
         if not len(active) or best < self.config.novelty_threshold:
             event = self.bank.acquire(step)
             raw_adapter_id = event.get("adapter_id", event.get("target"))
@@ -172,4 +172,5 @@ class SparseLikelihoodRouter:
     ) -> RouteDecision:
         ids = (adapter_id,) + (-1,) * (self.config.top_k - 1)
         weights = (1.0,) + (0.0,) * (self.config.top_k - 1)
-        return RouteDecision(ids, weights, event, confidence)
+        finite_confidence = confidence if np.isfinite(confidence) else 0.0
+        return RouteDecision(ids, weights, event, float(finite_confidence))

@@ -31,6 +31,8 @@ DETECTOR_SPACE_SPECS = {
     "detector/reward_cusum": elements.Space(np.float32),
     "detector/armed": elements.Space(bool),
     "detector/cooldown_remaining": elements.Space(np.float32),
+}
+ADAPTER_SPACE_SPECS = {
     "adapter/id_0": elements.Space(np.int32),
     "adapter/id_1": elements.Space(np.int32),
     "adapter/weight_0": elements.Space(np.float32),
@@ -90,7 +92,9 @@ def _sample(distribution: Any) -> Any:
     return jax.tree.map(lambda value: value.sample(nj.seed()), distribution)
 
 
-def make_residual_agent_class(base_agent: type[Any]) -> type[Any]:
+def make_residual_agent_class(
+    base_agent: type[Any], include_adapter_spaces: bool = False
+) -> type[Any]:
     """Create a DreamerV3 Agent subclass that emits online residual extras."""
 
     class ResidualAgent(base_agent):
@@ -105,6 +109,8 @@ def make_residual_agent_class(base_agent: type[Any]) -> type[Any]:
                 }
             )
             spaces.update(DETECTOR_SPACE_SPECS)
+            if include_adapter_spaces:
+                spaces.update(ADAPTER_SPACE_SPECS)
             return spaces
 
         @property

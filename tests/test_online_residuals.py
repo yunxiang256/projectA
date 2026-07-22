@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from shift_dreamer.online_residuals import (
+    ADAPTER_SPACE_SPECS,
     DETECTOR_SPACE_SPECS,
     RESIDUAL_KEYS,
     dynamics_residual,
@@ -107,8 +108,18 @@ def test_residual_agent_extends_policy_and_replay_contract() -> None:
 
     assert set(RESIDUAL_KEYS).issubset(spaces)
     assert set(DETECTOR_SPACE_SPECS).issubset(spaces)
+    assert not any(key.startswith("adapter/") for key in spaces)
     assert "rew" in instance.policy_keys
     assert not any("oracle" in key for key in spaces)
+
+
+def test_residual_agent_adds_adapter_spaces_only_when_enabled() -> None:
+    residual_agent = make_residual_agent_class(
+        BaseAgent, include_adapter_spaces=True
+    )
+    instance = object.__new__(residual_agent)
+
+    assert set(ADAPTER_SPACE_SPECS).issubset(instance.ext_space)
 
 
 def test_observation_residual_rejects_empty_reconstruction() -> None:

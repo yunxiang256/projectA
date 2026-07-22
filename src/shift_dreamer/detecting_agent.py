@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
@@ -11,7 +12,11 @@ import numpy as np
 
 from shift_dreamer.detector import CHANNELS, DetectorConfig, MultiChannelCUSUM
 from shift_dreamer.online_residuals import RESIDUAL_KEYS
-from shift_dreamer.router import RouterConfig, SparseLikelihoodRouter
+from shift_dreamer.router import (
+    RouteDecision,
+    RouterConfig,
+    SparseLikelihoodRouter,
+)
 
 DOMINANT_CHANNEL_CODES = {
     "mixed": 0,
@@ -31,6 +36,7 @@ class DetectingAgent:
         config: DetectorConfig,
         event_path: Path,
         router_config: RouterConfig | None = None,
+        adapter_dir: Path | None = None,
     ) -> None:
         self._agent = agent
         self.config = config
@@ -41,6 +47,10 @@ class DetectingAgent:
         self._pending_state: Mapping[str, object] | None = None
         self._event_file: Any = None
         self._router_config = router_config
+        if adapter_dir is not None and router_config is None:
+            raise ValueError("adapter artifacts require router configuration")
+        self.adapter_dir = Path(adapter_dir) if adapter_dir is not None else None
+        self._adapter_event_file: Any = None
         self._routers: list[SparseLikelihoodRouter] = []
 
     def __getattr__(self, name: str) -> Any:
@@ -60,11 +70,15 @@ class DetectingAgent:
         values = self._residual_batches(upstream_outs, batch_size)
         outputs = dict(upstream_outs)
         detector_outputs = self._empty_outputs(batch_size)
-        adapter_outputs = self._empty_adapter_outputs(batch_size)
+        adapter_outputs = (
+            self._empty_adapter_outputs(batch_size)
+            if self._router_config is not None else None
+        )
         for index in range(batch_size):
             if first[index]:
                 self._fill_empty_event(detector_outputs, index)
-                self._fill_empty_adapter(adapter_outputs, index)
+                if adapter_outputs is not None:
+                    self._fill_empty_adapter(adapter_outputs, index)
                 continue
             self._steps[index] += 1
             event = self._detectors[index].update(
@@ -74,10 +88,14 @@ class DetectingAgent:
             if event.boundary:
                 self._regimes[index] += 1
             self._fill_event(detector_outputs, index, event)
-            self._fill_route(adapter_outputs, index, values, self._steps[index])
+            if adapter_outputs is not None:
+                self._fill_route(
+                    adapter_outputs, index, values, self._steps[index]
+                )
             self._write_event(index, values, event)
         outputs.update(detector_outputs)
-        outputs.update(adapter_outputs)
+        if adapter_outputs is not None:
+            outputs.update(adapter_outputs)
         return carry, acts, outputs
 
     def save(self) -> dict[str, object]:
@@ -119,6 +137,9 @@ class DetectingAgent:
         if self._event_file is not None:
             self._event_file.close()
             self._event_file = None
+        if self._adapter_event_file is not None:
+            self._adapter_event_file.close()
+            self._adapter_event_file = None
         close = getattr(self._agent, "close", None)
         if close is not None:
             close()
@@ -264,6 +285,49 @@ class DetectingAgent:
         outputs["adapter/event"][index] = {
             "allocate": 1, "reuse": 2, "merge": 3
         }.get(event, 0)
+        self._write_route(index, step, decision)
+        self._write_adapter_state()
+
+    def _write_route(
+        self, index: int, step: int, decision: RouteDecision
+    ) -> None:
+        if self.adapter_dir is None:
+            return
+        if self._adapter_event_file is None:
+            self.adapter_dir.mkdir(parents=True, exist_ok=True)
+            self._adapter_event_file = (self.adapter_dir / "events.jsonl").open(
+                "a", encoding="utf-8", buffering=1
+            )
+        record = {
+            "step": step,
+            "env_index": index,
+            "adapter_ids": list(decision.adapter_ids),
+            "weights": list(decision.weights),
+            "event": decision.event,
+            "confidence": decision.confidence,
+        }
+        self._adapter_event_file.write(
+            json.dumps(
+                record, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ) + "\n"
+        )
+
+    def _write_adapter_state(self) -> None:
+        if self.adapter_dir is None or self._router_config is None:
+            return
+        self.adapter_dir.mkdir(parents=True, exist_ok=True)
+        state = {
+            "version": STATE_VERSION,
+            "config": asdict(self._router_config),
+            "routers": [router.state_dict() for router in self._routers],
+        }
+        path = self.adapter_dir / "state.json"
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps(state, indent=2, sort_keys=True, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(path)
 
     def _fill_empty_event(self, outputs: dict[str, np.ndarray], index: int) -> None:
         state = self._detectors[index].state_dict()

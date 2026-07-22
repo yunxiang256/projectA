@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 
@@ -16,6 +18,9 @@ class FakeReplay:
     def __init__(self, samples):
         self.samples = list(samples)
         self.added = []
+
+    def __len__(self):
+        return 5
 
     def sample(self, batch, mode="train"):
         assert batch == 1
@@ -38,19 +43,31 @@ class FakeReplay:
         self.loaded = (data, directory, amount)
 
 
-def test_replay_rejects_cross_boundary_then_returns_valid_sequence() -> None:
+def test_replay_rejects_cross_boundary_then_returns_valid_sequence(
+    tmp_path,
+) -> None:
     inner = FakeReplay(
         [
             sequence([False, True, False], [0, 1, 1]),
             sequence([True, False, False], [1, 1, 1]),
         ]
     )
-    replay = BoundaryAwareReplay(inner, max_attempts=2)
+    artifact_path = tmp_path / "replay-state.json"
+    replay = BoundaryAwareReplay(
+        inner, max_attempts=2, artifact_path=artifact_path
+    )
 
     result = replay.sample(1)
 
     np.testing.assert_array_equal(result["detector/boundary"], [[True, False, False]])
     assert inner.samples == []
+    assert json.loads(artifact_path.read_text()) == {
+        "version": 2,
+        "max_attempts": 2,
+        "accepted_samples": 1,
+        "rejected_samples": 1,
+        "rejection_reasons": {"cross_boundary": 1, "mixed_regime": 1},
+    }
 
 
 def test_replay_rejects_mixed_regime() -> None:
@@ -78,16 +95,22 @@ def test_replay_delegates_mutations_and_rejects_oracle_keys() -> None:
         replay.sample(1)
 
 
-def test_replay_state_is_versioned_and_reports_rejections() -> None:
+def test_replay_state_is_versioned_and_reports_rejections(tmp_path) -> None:
     inner = FakeReplay([])
-    replay = BoundaryAwareReplay(inner)
+    artifact_path = tmp_path / "replay-state.json"
+    replay = BoundaryAwareReplay(inner, artifact_path=artifact_path)
+    assert len(replay) == 5
     replay.rejected_samples = 3
+    replay.accepted_samples = 4
+    replay.rejection_reasons = {"cross_boundary": 2, "mixed_regime": 1}
 
     state = replay.save()
     assert state == {
-        "version": 1,
+        "version": 2,
         "replay": {"saved": True},
+        "accepted_samples": 4,
         "rejected_samples": 3,
+        "rejection_reasons": {"cross_boundary": 2, "mixed_regime": 1},
     }
 
     restored_inner = FakeReplay([])
@@ -95,5 +118,22 @@ def test_replay_state_is_versioned_and_reports_rejections() -> None:
     restored.load(state)
 
     assert restored.rejected_samples == 3
+    assert restored.accepted_samples == 4
+    assert restored.rejection_reasons == {
+        "cross_boundary": 2, "mixed_regime": 1
+    }
     assert restored_inner.loaded == ({"saved": True}, None, None)
-    assert restored.stats() == {"size": 1, "rejected_samples": 3}
+    assert restored.stats() == {
+        "size": 1,
+        "accepted_samples": 4,
+        "rejected_samples": 3,
+        "rejected_cross_boundary": 2,
+        "rejected_mixed_regime": 1,
+    }
+    assert json.loads(artifact_path.read_text()) == {
+        "version": 2,
+        "max_attempts": 32,
+        "accepted_samples": 4,
+        "rejected_samples": 3,
+        "rejection_reasons": {"cross_boundary": 2, "mixed_regime": 1},
+    }

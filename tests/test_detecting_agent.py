@@ -67,6 +67,7 @@ def test_facade_tracks_independent_boundaries_and_preserves_regime_on_reset(
 
     carry, _, first_out = facade.policy(carry, observations([True, True]))
     assert first_out["detector/boundary"].tolist() == [False, False]
+    assert not any(key.startswith("adapter/") for key in first_out)
 
     carry, _, second_out = facade.policy(carry, observations([False, False]))
     assert second_out["detector/boundary"].tolist() == [True, False]
@@ -187,6 +188,7 @@ def test_facade_emits_oracle_free_adapter_route(tmp_path: Path) -> None:
         config(),
         tmp_path / "events.jsonl",
         router_config=router_config(),
+        adapter_dir=tmp_path / "adapter",
     )
     carry = facade.init_policy(2)
     carry, _, _ = facade.policy(carry, observations([True, True]))
@@ -196,3 +198,28 @@ def test_facade_emits_oracle_free_adapter_route(tmp_path: Path) -> None:
     assert output["adapter/id_1"].tolist() == [-1, -1]
     assert output["adapter/weight_0"].tolist() == [1.0, 1.0]
     assert output["adapter/event"].tolist() == [1, 1]
+
+    records = [
+        json.loads(line)
+        for line in (tmp_path / "adapter" / "events.jsonl").read_text().splitlines()
+    ]
+    assert len(records) == 2
+    assert set(records[0]) == {
+        "step", "env_index", "adapter_ids", "weights",
+        "event", "confidence",
+    }
+    assert records[0]["event"]["event"] == "allocate"
+
+    facade.policy(carry, observations([False, False]))
+    facade.policy(carry, observations([False, False]))
+    state = json.loads((tmp_path / "adapter" / "state.json").read_text())
+    assert state["routers"] == [
+        router.state_dict() for router in facade._routers
+    ]
+    assert state["version"] == 1
+    assert state["config"]["rank"] == router_config().rank
+    assert len(state["routers"]) == 2
+    encoded = json.dumps({"events": records, "state": state}).lower()
+    assert not any(
+        term in encoded for term in ("oracle", "factor", "scale", "schedule")
+    )

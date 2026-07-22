@@ -86,6 +86,7 @@ def router_config_from_file(path: Path) -> RouterConfig:
 def patch_upstream_make_replay(
     module: Any,
     max_attempts: int = 32,
+    artifact_path: Path | None = None,
 ) -> None:
     original_make_replay = module.make_replay
 
@@ -97,7 +98,11 @@ def patch_upstream_make_replay(
             raise
         if mode != "train":
             return replay
-        return BoundaryAwareReplay(replay, max_attempts=max_attempts)
+        return BoundaryAwareReplay(
+            replay,
+            max_attempts=max_attempts,
+            artifact_path=artifact_path,
+        )
 
     module.make_replay = make_replay
 
@@ -107,10 +112,13 @@ def patch_upstream_make_agent(
     detector_config: DetectorConfig,
     event_path: Path,
     router_config: RouterConfig | None = None,
+    adapter_dir: Path | None = None,
 ) -> None:
     original_make_agent = module.make_agent
     original_agent_class = agent_module.Agent
-    residual_agent_class = make_residual_agent_class(original_agent_class)
+    residual_agent_class = make_residual_agent_class(
+        original_agent_class, include_adapter_spaces=router_config is not None
+    )
 
     def make_agent(config: Any) -> DetectingAgent:
         agent_module.Agent = residual_agent_class
@@ -121,7 +129,11 @@ def patch_upstream_make_agent(
         if getattr(config, "random_agent", False):
             raise ValueError("online residual detector requires a DreamerV3 agent")
         return DetectingAgent(
-            agent, detector_config, event_path, router_config=router_config
+            agent,
+            detector_config,
+            event_path,
+            router_config=router_config,
+            adapter_dir=adapter_dir,
         )
 
     module.make_agent = make_agent
@@ -163,9 +175,12 @@ def main(argv: list[str] | None = None) -> int:
             detector_config,
             run_dir / "detector" / "events.jsonl",
             router_config=router_config,
+            adapter_dir=run_dir / "adapter" if router_config is not None else None,
         )
         if args.boundary_replay:
-            patch_upstream_make_replay(module)
+            patch_upstream_make_replay(
+                module, artifact_path=run_dir / "replay" / "state.json"
+            )
 
     arguments = list(args.arguments)
     if arguments and arguments[0] == "--":
