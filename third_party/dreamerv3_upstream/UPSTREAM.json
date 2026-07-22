@@ -1,0 +1,485 @@
+{
+  "acquired_at": "2026-07-22T07:14:12.947378+00:00",
+  "file_count": 95,
+  "files": [
+    {
+      "path": ".dockerignore",
+      "sha256": "a2411705d705453023089d823d622f42b470d30d1783af4743c3cae9ac4d703d",
+      "size": 28
+    },
+    {
+      "path": ".gitignore",
+      "sha256": "fd27c227e73b1d73779dee898834d7fc93ef5dc76c6ec1e7b232a62456672cd4",
+      "size": 70
+    },
+    {
+      "path": "Dockerfile",
+      "sha256": "a6e6fd84abaf9e11f836d9cb1446261a8bc4b523668bf54d4858422de2772587",
+      "size": 1656
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "9a0db563b71a42110ce6e52c066ec957ca908dd2fbff91e85df09d81a43076d2",
+      "size": 1058
+    },
+    {
+      "path": "README.md",
+      "sha256": "a4d8e77c07a876a7f528aa204fbc910812c5ca96bcfb67709b366f8ff0d3ed6b",
+      "size": 4590
+    },
+    {
+      "path": "baselines.yaml",
+      "sha256": "a791b089f2276cc9583c14342c5408e11135b01f8f18be2d23f2a397da0c83e7",
+      "size": 4269
+    },
+    {
+      "path": "dreamerv3/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "dreamerv3/agent.py",
+      "sha256": "adce8e4274bc098c218bf9a20fd3327545f0ad7d850b5fe328597382e91b5269",
+      "size": 18262
+    },
+    {
+      "path": "dreamerv3/configs.yaml",
+      "sha256": "9dff9c7062e3e33951cb54c6dd4b598aaf7e56e18e2cff39c812eaa797bcfcfc",
+      "size": 6365
+    },
+    {
+      "path": "dreamerv3/main.py",
+      "sha256": "f0eaf3aa231f7f64cdda0f45fb2791b44ee0ece55550342386aac1e0cab8af5b",
+      "size": 9451
+    },
+    {
+      "path": "dreamerv3/rssm.py",
+      "sha256": "d6d50166914e94fb8bd17a5d5dbda9d42cdd37b85819bb1e9fff3a64d4ad2eb6",
+      "size": 13639
+    },
+    {
+      "path": "embodied/__init__.py",
+      "sha256": "de1322d37227254ce32ce2358f5c0d034fdc18fc8d6d0c7e9b62757ef22e7dfb",
+      "size": 207
+    },
+    {
+      "path": "embodied/core/__init__.py",
+      "sha256": "a088d8ef0017eb7c1e046bb1e3021d59382086607a94e42746d30e79c6dfc681",
+      "size": 320
+    },
+    {
+      "path": "embodied/core/base.py",
+      "sha256": "64a51beda8e7e0b211cb857843ab434e3a47269eee7771674ed8630954a3ec98",
+      "size": 1900
+    },
+    {
+      "path": "embodied/core/chunk.py",
+      "sha256": "427b537afa75079a9f0dfd933ec49e6f71173371388418176c16c038be005c65",
+      "size": 2921
+    },
+    {
+      "path": "embodied/core/clock.py",
+      "sha256": "c3a4accb9f1be9f1d47f1ac8f2802ccb06c3abfdbc1f13db203674b3a0ab8933",
+      "size": 2876
+    },
+    {
+      "path": "embodied/core/driver.py",
+      "sha256": "f8397df5e3fccfb3d6079b224dfe4b15281587a8754061af0d644bf4ded4157c",
+      "size": 4457
+    },
+    {
+      "path": "embodied/core/limiters.py",
+      "sha256": "370d2fa708c80fbf86ddf2bc2456fea8d4d018c8e21eec2b8e71af6dbe163921",
+      "size": 2097
+    },
+    {
+      "path": "embodied/core/random.py",
+      "sha256": "38b51d892deb965c7d0ccd1df1b2905f29613245e00737fa368fc43927ad6b8d",
+      "size": 772
+    },
+    {
+      "path": "embodied/core/replay.py",
+      "sha256": "ea70f6f0494c0520acd357190c5c78bee46b0365dd950231ca522ddb6dbdd027",
+      "size": 13895
+    },
+    {
+      "path": "embodied/core/selectors.py",
+      "sha256": "b8cb69021e8f79888df88fb5c195e8ff19e3d54065bb08bd3586fd9cbe6655d3",
+      "size": 9465
+    },
+    {
+      "path": "embodied/core/streams.py",
+      "sha256": "8c75583d15be013a22058721f8f055c9c7ccaca95360d6ed100f60dc29ee19e5",
+      "size": 5964
+    },
+    {
+      "path": "embodied/core/wrappers.py",
+      "sha256": "f6f5beab87109bc97c0bd3318bea637e8f91d43db5005075f61ab1c0be3a73e7",
+      "size": 11610
+    },
+    {
+      "path": "embodied/envs/atari.py",
+      "sha256": "20094185652024b31c55d5ed2fa5320b08014bd27387c9055e0ba3e2a7c295f3",
+      "size": 5676
+    },
+    {
+      "path": "embodied/envs/bsuite.py",
+      "sha256": "92f042177b64df4dbb65bcc5e7301bfe9d35401b789c0bc7bcab9a1741803184",
+      "size": 1509
+    },
+    {
+      "path": "embodied/envs/crafter.py",
+      "sha256": "347a2347d54f5804277eb15c74e139f4e54461bc299558833357b12891d81067",
+      "size": 2887
+    },
+    {
+      "path": "embodied/envs/dmc.py",
+      "sha256": "196dda5ad5148c2a5c1392234d1b6fc21060bf146a481bbc3ee8f3c7d5a35229",
+      "size": 2361
+    },
+    {
+      "path": "embodied/envs/dmlab.py",
+      "sha256": "b391a0621d5b21756e25cfd0d5f3c232126989ba5ecd920bd943d1acab20d22f",
+      "size": 4948
+    },
+    {
+      "path": "embodied/envs/dummy.py",
+      "sha256": "0b197f4fac46ef37a567d931c1bb496f8053e67a189400a98c05dd5d85bd3352",
+      "size": 1776
+    },
+    {
+      "path": "embodied/envs/from_dm.py",
+      "sha256": "9eda0fd7046a033f07b10832319496a6996af6d5a1327689f5f4a6d49827a7e7",
+      "size": 2941
+    },
+    {
+      "path": "embodied/envs/from_gym.py",
+      "sha256": "4aca612cf791ee99788d49fac496a8f2ad6f541529c86c23a4b25fae89b9bab4",
+      "size": 3364
+    },
+    {
+      "path": "embodied/envs/loconav.py",
+      "sha256": "5a68215d97359738713393a90412619be8ec22b9545614495cabf7ced526ab20",
+      "size": 7891
+    },
+    {
+      "path": "embodied/envs/loconav_quadruped.py",
+      "sha256": "c2ae65449a55b32c420514ef883c73261900b83a56993cc9e23a459642d0d678",
+      "size": 3790
+    },
+    {
+      "path": "embodied/envs/loconav_quadruped.xml",
+      "sha256": "3dae8d0d4352dbd735122604adc82690c4cb14d98670815b319ed1b69e938162",
+      "size": 14193
+    },
+    {
+      "path": "embodied/envs/minecraft.py",
+      "sha256": "2f2612e6706971fd76a64bec3df5151e127df82208a12cba0f033c0587fa020c",
+      "size": 437
+    },
+    {
+      "path": "embodied/envs/minecraft_flat.py",
+      "sha256": "25d274e6322bbf4128a9f7338747eab688ef322aaab662775b8c4a50fee5747c",
+      "size": 14011
+    },
+    {
+      "path": "embodied/envs/pinpad.py",
+      "sha256": "6413315778f1b75d5ac261b912721630283da16afb3a079fdf55c5d5ab5973ea",
+      "size": 5461
+    },
+    {
+      "path": "embodied/envs/procgen.py",
+      "sha256": "fc357e969aa569d6d38b2607d4c64d0c67b635e6d046e78a0b43f1e923367531",
+      "size": 1908
+    },
+    {
+      "path": "embodied/jax/__init__.py",
+      "sha256": "7c55603a54144d3ea03799475056407c1596cf16d041caa24ba5a45a63444e06",
+      "size": 278
+    },
+    {
+      "path": "embodied/jax/agent.py",
+      "sha256": "8b89eb35f974f9d311b3b2f3de9e0b432d277bd1db814c18fc940a23746b0c0d",
+      "size": 19820
+    },
+    {
+      "path": "embodied/jax/heads.py",
+      "sha256": "437641cde21e7f9e3f69b88ad8f6b7e7c22e54eec8c5b19eef6127afde1a9b3f",
+      "size": 5237
+    },
+    {
+      "path": "embodied/jax/internal.py",
+      "sha256": "3d7c7feb748d1d4f89e4b607a7f4c90f9e56fa86e85d3d6192bd17256a0419fd",
+      "size": 10189
+    },
+    {
+      "path": "embodied/jax/nets.py",
+      "sha256": "9a1c0c71ad7d3596572a44416e78434f777d8f4dbcbe8ca0dd6b86bb8246392c",
+      "size": 21805
+    },
+    {
+      "path": "embodied/jax/opt.py",
+      "sha256": "4b9c9aedc87a5f473a6a0c1f9d6c61118c20c304178a28a1f6b4221edbd2df1f",
+      "size": 5617
+    },
+    {
+      "path": "embodied/jax/outs.py",
+      "sha256": "7e80691f175c71be614f089023cce3a809e0d026c6d5ce89bf566d5f11eb3ed0",
+      "size": 9502
+    },
+    {
+      "path": "embodied/jax/transform.py",
+      "sha256": "39c1ea717eddee4215538f2fef71bf7c73b9def966702fe9e14b5a3ced8724ee",
+      "size": 5323
+    },
+    {
+      "path": "embodied/jax/utils.py",
+      "sha256": "76cd112313a19dc8524721dc7b1be86b89799b11c9865cce5e11de2a67bb1461",
+      "size": 7387
+    },
+    {
+      "path": "embodied/perf/test_bandwidth.py",
+      "sha256": "95f58718198d2279e29040d95ab09c0a9de35fd90419329becf5079f2967f7ac",
+      "size": 1700
+    },
+    {
+      "path": "embodied/perf/test_distr.py",
+      "sha256": "6dc55dffb4ae68731ecea3e3bc961fac8812bba5dbe1bec089065e47f1e4a04e",
+      "size": 4362
+    },
+    {
+      "path": "embodied/perf/test_driver.py",
+      "sha256": "a8a85eef4aa9fa6337929bf3cfebd0d74cd352b7429fa2162a95c03caa477f5d",
+      "size": 1242
+    },
+    {
+      "path": "embodied/perf/test_replay.py",
+      "sha256": "d492f1e266dd485b3d482d1678837158bcd6aabe3b07e8263eca4bf5440c8302",
+      "size": 4223
+    },
+    {
+      "path": "embodied/run/__init__.py",
+      "sha256": "2fa5b1ef9e8f03e6cb9d79449c7bde1556e0e819740a2de1a230361e952d8cca",
+      "size": 117
+    },
+    {
+      "path": "embodied/run/eval_only.py",
+      "sha256": "3e29a1a7570f44097b05d036f0f80ce5a816169a718c389f455391fe034a1297",
+      "size": 2475
+    },
+    {
+      "path": "embodied/run/parallel.py",
+      "sha256": "9aa3ab1fcbe250d73cc5db4586b9817d00205f6af22bbf39fe60c59af8a55ab4",
+      "size": 16997
+    },
+    {
+      "path": "embodied/run/train.py",
+      "sha256": "d3bbac40e33a06b5469e2d9bf3968c49a7b8f53b1dcca5dba47ae5af7b7e702f",
+      "size": 4039
+    },
+    {
+      "path": "embodied/run/train_eval.py",
+      "sha256": "faf98583047dfbfc0500d4c3437439404ad08f7faccfb9444604ef5fdfe32c6d",
+      "size": 5529
+    },
+    {
+      "path": "embodied/tests/test_driver.py",
+      "sha256": "6cfcf314a7fd0d6b3d3030d4e3779a88953e37a0009bf8d49bd97a25819129ad",
+      "size": 4255
+    },
+    {
+      "path": "embodied/tests/test_layer_scan.py",
+      "sha256": "62e336430e7ef52ee5482ca5ebe47b5ae8632717922230807550b70af4139514",
+      "size": 3020
+    },
+    {
+      "path": "embodied/tests/test_parallel.py",
+      "sha256": "1e489037c4ab5a9fa27a4a17d8235104c4c0e905106d371136f5ce6767c9640b",
+      "size": 3014
+    },
+    {
+      "path": "embodied/tests/test_replay.py",
+      "sha256": "e94da48a75c98332d1e89912713e9eb0254c7dded366aca66345385e24b2ad3c",
+      "size": 13134
+    },
+    {
+      "path": "embodied/tests/test_sampletree.py",
+      "sha256": "8c5f1e8230121a065c7dbfdbbc5455031941905431269b2703666974fc63c0c0",
+      "size": 6640
+    },
+    {
+      "path": "embodied/tests/test_train.py",
+      "sha256": "36269ffd72db467e72a0c28fe80ac1038cb5a46f677c167b3775b26c52b9eadb",
+      "size": 2025
+    },
+    {
+      "path": "embodied/tests/utils.py",
+      "sha256": "cb0af6fffd21623525e8012790a90e921649a48a595afdcd1960098012eb86c4",
+      "size": 2753
+    },
+    {
+      "path": "entrypoint.sh",
+      "sha256": "9f54c652bb663e5b5dd13c54cead8a1d414567b9c678b269356c682edee1a6d1",
+      "size": 849
+    },
+    {
+      "path": "plot.py",
+      "sha256": "4e1110bc8b655f35dbf3a962c97b589e44af69faa18ef932b8a6ea82c596607f",
+      "size": 14372
+    },
+    {
+      "path": "requirements.txt",
+      "sha256": "7825675c0866933f2d879320d842bcd781c8b2f29bd3b5b9091329e476d32487",
+      "size": 301
+    },
+    {
+      "path": "scores/atari100k-dreamerv3.json.gz",
+      "sha256": "c839ef2fd28a5c4b7c6f36151a8d16cb41d4d2fb72338c265850b2b4dd5b5e15",
+      "size": 64096
+    },
+    {
+      "path": "scores/atari100k-ppo_fixhp.json.gz",
+      "sha256": "8794eee54b57e8ddf65035d2fcbf4a5c8d84918b67cb6949f83d28a4ce47a9f4",
+      "size": 86614
+    },
+    {
+      "path": "scores/atari57-dreamerv3.json.gz",
+      "sha256": "59af8b6fbb5d83fb9b9e522421112526be3bf857b9ca17bb56ed7aa39610436e",
+      "size": 616575
+    },
+    {
+      "path": "scores/atari57-muzero.json.gz",
+      "sha256": "5e9b1c29f58ec5fc0c3f4fdc6564432023930081ac87a867374c339f9d6a6c45",
+      "size": 27182
+    },
+    {
+      "path": "scores/atari57-ppo_fixhp.json.gz",
+      "sha256": "a728e888a790915434fe188ffdaf8516705cc5ea2a856c39db997addfa93b153",
+      "size": 666876
+    },
+    {
+      "path": "scores/dmc_proprio-d4pg.json.gz",
+      "sha256": "a6d87670d584daef223736948cb08887b66758433431b4a39e735fff7a9e5bdf",
+      "size": 200341
+    },
+    {
+      "path": "scores/dmc_proprio-ddpg.json.gz",
+      "sha256": "894cde656c479594dbe481487c6f3e784f6dacfbfd88d28f506d0b1c47a61a89",
+      "size": 207077
+    },
+    {
+      "path": "scores/dmc_proprio-dmpo.json.gz",
+      "sha256": "e270f18cfdc75b0eaac7cf6dda8415ec1677568067b8a77ea021e242ecf72cf4",
+      "size": 223933
+    },
+    {
+      "path": "scores/dmc_proprio-dreamerv3.json.gz",
+      "sha256": "8182860a8a56dc56836c319fde9b941376621e1e0d474141c7d174ab833cc7f4",
+      "size": 21986
+    },
+    {
+      "path": "scores/dmc_proprio-mpo.json.gz",
+      "sha256": "cc6de76168519ab697cc8bf8d86ea78770526f741912cc5716724e963c1bd23e",
+      "size": 215771
+    },
+    {
+      "path": "scores/dmc_proprio-ppo_fixhp.json.gz",
+      "sha256": "8530f273c3a457b95e4819f788a39629e3663f15ef31c13a075c389faf2afe82",
+      "size": 105325
+    },
+    {
+      "path": "scores/dmc_vision-curl.json.gz",
+      "sha256": "1d024d75c143cfdbdeed63f8d476c669d4be647759b35ef8fd44ae20d679c47d",
+      "size": 53690
+    },
+    {
+      "path": "scores/dmc_vision-dreamerv3.json.gz",
+      "sha256": "68dd7e83ee6af076734e1edb843a3816cd241736c92e91837e7cf460231b7b08",
+      "size": 921415
+    },
+    {
+      "path": "scores/dmc_vision-drqv2.json.gz",
+      "sha256": "18f932e73f139f8192d79f84f90d74b4e7bb9e7a089944fa01a8d10895cf1337",
+      "size": 51025
+    },
+    {
+      "path": "scores/dmc_vision-ppo_fixhp.json.gz",
+      "sha256": "7cd24804d6596759c1bfc52d76c0c95badbd96ceae3239ef1602755c8b17c8e0",
+      "size": 247609
+    },
+    {
+      "path": "scores/dmc_vision-sac.json.gz",
+      "sha256": "1d8f352472da8016c113053eba46b4274fc3dac20e1a4eb05ed38267e2a26aa9",
+      "size": 50043
+    },
+    {
+      "path": "scores/dmlab30-dreamerv3.json.gz",
+      "sha256": "bb13d28c90c5f1fdd0e13be710db75bb73571079a1997b06edc66be78bb3b838",
+      "size": 67364
+    },
+    {
+      "path": "scores/dmlab30-impala_deep.json.gz",
+      "sha256": "9114b16af49087bb80edad2ac91ac5e2a6e959ed37a12b475b78e71049ca7aef",
+      "size": 83238
+    },
+    {
+      "path": "scores/dmlab30-ppo_fixhp.json.gz",
+      "sha256": "c47924d94c1765d9187a2e95f707e7ba7611a7056ffec872ef92b05021553e79",
+      "size": 207601
+    },
+    {
+      "path": "scores/minecraft_diamond-dreamerv3.json.gz",
+      "sha256": "8580751af2ed04479056f0159c404747efe42c20e81464c4a04205b94296f09a",
+      "size": 512970
+    },
+    {
+      "path": "scores/minecraft_diamond-impala.json.gz",
+      "sha256": "dc8174eabf09ac3b24e839f2bf3402218f416d8d3811866d6b53d1b4ec9a3f79",
+      "size": 332532
+    },
+    {
+      "path": "scores/minecraft_diamond-ppo_fixhp.json.gz",
+      "sha256": "3f1135eef4dd2b49f26f834bbbdb7d321e49cc18437832937404cd267e36a4ac",
+      "size": 666589
+    },
+    {
+      "path": "scores/minecraft_diamond-r2d2.json.gz",
+      "sha256": "2e708fee94bde11b1b7ad845c48d4dabedc20762d99889c6e6bd4cc4bcc3e127",
+      "size": 32302
+    },
+    {
+      "path": "scores/minecraft_diamond-rainbow.json.gz",
+      "sha256": "cc240d7b00100574993d093bf9cff4cc244fe7a073c49f2265c18d98bc0e5a73",
+      "size": 412764
+    },
+    {
+      "path": "scores/procgen-dreamerv3.json.gz",
+      "sha256": "72f7e3c119053cd907a618fac72b909dd393617c919b5ea3b960f27955bbe0d0",
+      "size": 11324
+    },
+    {
+      "path": "scores/procgen-ppg.json.gz",
+      "sha256": "d843ca993dd005de1b61ef5a1badc201f5a0599affb63f319b71dccdac8f51c2",
+      "size": 109206
+    },
+    {
+      "path": "scores/procgen-ppo_fixhp.json.gz",
+      "sha256": "0d8a07301a0d48b1d77fc0e105e35b4645f78983c35231af61231479473bc1be",
+      "size": 79784
+    },
+    {
+      "path": "scores/view.py",
+      "sha256": "8e69fa31802b124242c47da65a8918dbdb65faf20b2a7b5e721cd251842b01d7",
+      "size": 860
+    },
+    {
+      "path": "setup.py",
+      "sha256": "e49e1824b1e4b3674c0afeddeec40bf7c1bed458251fd2b152bac9a81a483630",
+      "size": 952
+    }
+  ],
+  "git_commit": null,
+  "schema_version": 1,
+  "source": "C:\\Users\\yunxiang\\Desktop\\dreamerv3-main",
+  "version": "3.3.1"
+}

@@ -1,0 +1,11 @@
+name: shift-dreamer
+channels:
+  - conda-forge
+  - nvidia
+dependencies:
+  - python=3.11
+  - nodejs=20
+  - pip=25.1
+  - pip:
+      - -r requirements/dreamerv3-cu12.txt
+      - -e .[dev]
