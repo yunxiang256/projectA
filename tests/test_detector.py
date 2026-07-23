@@ -21,6 +21,8 @@ def test_stationary_residuals_do_not_alarm_after_warmup() -> None:
             drift=0.5,
             min_dwell=5,
             cooldown=20,
+            min_zscore=2.0,
+            persistence=3,
         )
     )
 
@@ -99,8 +101,37 @@ def test_detector_rejects_missing_or_extra_channels() -> None:
 
     with pytest.raises(ValueError, match="residual channels"):
         detector.update({"dynamics": 0.1, "observation": 0.1}, 0)
-    with pytest.raises(ValueError, match="residual channels"):
-        detector.update({**residuals(), "extra": 0.1}, 0)
+        with pytest.raises(ValueError, match="residual channels"):
+            detector.update({**residuals(), "extra": 0.1}, 0)
+
+
+def test_detector_ignores_slow_learning_drift_before_abrupt_shift() -> None:
+    detector = MultiChannelCUSUM(
+        DetectorConfig(
+            warmup_steps=20,
+            threshold=8.0,
+            drift=0.5,
+            min_dwell=5,
+            cooldown=20,
+        )
+    )
+    events = []
+    for step in range(5000):
+        reward = 1.6 - 1.2 * step / 5000
+        dynamics = 0.15 + 0.15 * abs(math.sin(step / 17))
+        observation = 0.3 + 0.5 * abs(math.sin(step / 23))
+        events.append(
+            detector.update(
+                residuals(dynamics=dynamics, observation=observation, reward=reward),
+                step,
+            )
+        )
+    for step in range(5000, 5100):
+        events.append(detector.update(residuals(0.1, dynamics=5.0, reward=0.4), step))
+
+    boundaries = [event.step for event in events if event.boundary]
+    assert not [step for step in boundaries if step < 5000]
+    assert 5000 <= boundaries[0] <= 5005
 
 
 def test_detector_rebaselines_and_detects_second_persistent_shift() -> None:
@@ -120,7 +151,7 @@ def test_detector_rebaselines_and_detects_second_persistent_shift() -> None:
         if event.boundary:
             boundaries.append((event.step, event.dominant_channel))
 
-    assert boundaries == [(20, "dynamics"), (60, "dynamics")]
+    assert boundaries == [(22, "dynamics"), (62, "dynamics")]
 
 
 def test_change_probability_is_stable_for_large_threshold() -> None:

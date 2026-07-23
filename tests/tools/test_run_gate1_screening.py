@@ -84,6 +84,21 @@ def test_gate1_preserves_completed_case_results(tmp_path: Path) -> None:
     assert fresh_cases[0]["returncode"] == 0
 
 
+def test_gate1_drops_completed_results_when_digest_changes(tmp_path: Path) -> None:
+    output = tmp_path / "gate1.json"
+    cases = build_gate1_cases(steps=500)
+    cases[0]["config_digest"] = "stale-digest"
+    cases[0]["run_dir"] = "outputs/gate1/baseline/stale"
+    cases[0]["returncode"] = 0
+    write_manifest(cases, output)
+
+    fresh_cases = build_gate1_cases(steps=500)
+    merge_existing_results(fresh_cases, output)
+
+    assert "run_dir" not in fresh_cases[0]
+    assert "returncode" not in fresh_cases[0]
+
+
 @pytest.mark.parametrize("tasks", [["bad_task"], ["dmc_cartpole_swingup", "bad"]])
 def test_gate1_rejects_unknown_tasks(tasks: list[str]) -> None:
     with pytest.raises(ValueError, match="unsupported task"):

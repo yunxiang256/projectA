@@ -159,7 +159,7 @@ def merge_existing_results(cases: list[dict[str, Any]], manifest: Path) -> None:
     }
     for case in cases:
         old = previous.get(case["case_id"])
-        if old is None:
+        if old is None or old.get("config_digest") != case.get("config_digest"):
             continue
         for key in ("run_dir", "returncode"):
             if key in old:

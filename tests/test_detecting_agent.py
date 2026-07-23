@@ -49,6 +49,8 @@ def config() -> DetectorConfig:
         drift=0.0,
         min_dwell=1,
         cooldown=10,
+        min_zscore=0.0,
+        persistence=1,
     )
 
 

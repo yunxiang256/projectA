@@ -28,6 +28,8 @@ DETECTOR_CONFIG_FIELDS = (
     "min_dwell",
     "cooldown",
     "hysteresis",
+    "min_zscore",
+    "persistence",
 )
 ROUTER_CONFIG_FIELDS = (
     "capacity",

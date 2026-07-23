@@ -15,6 +15,8 @@ CONFIG_FIELDS = (
     "min_dwell",
     "cooldown",
     "hysteresis",
+    "min_zscore",
+    "persistence",
 )
 CHANNEL_STATE_FIELDS = ("count", "mean", "m2", "cusum")
 STATE_FIELDS = (
@@ -25,19 +27,22 @@ STATE_FIELDS = (
     "last_boundary",
     "armed",
     "stable_count",
+    "alarm_streak",
     "rebaseline_values",
 )
-STATE_VERSION = 1
+STATE_VERSION = 2
 
 
 @dataclass(frozen=True)
 class DetectorConfig:
-    warmup_steps: int = 100
+    warmup_steps: int = 5000
     threshold: float = 8.0
     drift: float = 0.5
-    min_dwell: int = 50
-    cooldown: int = 100
+    min_dwell: int = 1000
+    cooldown: int = 5000
     hysteresis: float = 0.5
+    min_zscore: float = 2.0
+    persistence: int = 3
 
     def __post_init__(self) -> None:
         if self.warmup_steps < 0:
@@ -50,6 +55,10 @@ class DetectorConfig:
             raise ValueError("dwell and cooldown values are invalid")
         if not 0 < self.hysteresis < 1:
             raise ValueError("hysteresis must be between zero and one")
+        if not math.isfinite(self.min_zscore) or self.min_zscore < 0:
+            raise ValueError("min_zscore must be finite and non-negative")
+        if self.persistence <= 0:
+            raise ValueError("persistence must be positive")
 
 
 @dataclass(frozen=True)
@@ -92,6 +101,7 @@ class MultiChannelCUSUM:
         self._last_boundary = -self.config.cooldown
         self._armed = True
         self._stable_count = 0
+        self._alarm_streak = 0
         self._rebaseline_values = {
             channel: deque(maxlen=self.config.min_dwell) for channel in CHANNELS
         }
@@ -116,6 +126,8 @@ class MultiChannelCUSUM:
                 "min_dwell": self.config.min_dwell,
                 "cooldown": self.config.cooldown,
                 "hysteresis": self.config.hysteresis,
+                "min_zscore": self.config.min_zscore,
+                "persistence": self.config.persistence,
             },
             "channels": {
                 channel: {
@@ -130,6 +142,7 @@ class MultiChannelCUSUM:
             "last_boundary": self._last_boundary,
             "armed": self._armed,
             "stable_count": self._stable_count,
+            "alarm_streak": self._alarm_streak,
             "rebaseline_values": {
                 channel: list(values)
                 for channel, values in self._rebaseline_values.items()
@@ -157,6 +170,9 @@ class MultiChannelCUSUM:
         stable_count = self._require_int(
             state["stable_count"], "detector state stable_count", minimum=0
         )
+        alarm_streak = self._require_int(
+            state["alarm_streak"], "detector state alarm_streak", minimum=0
+        )
         rebaseline_values = self._parse_rebaseline_values(
             state["rebaseline_values"]
         )
@@ -166,6 +182,7 @@ class MultiChannelCUSUM:
         self._last_boundary = last_boundary
         self._armed = armed
         self._stable_count = stable_count
+        self._alarm_streak = alarm_streak
         self._rebaseline_values = rebaseline_values
 
     def update(self, residuals: Mapping[str, float], step: int) -> DetectorEvent:
@@ -180,6 +197,7 @@ class MultiChannelCUSUM:
             for channel in CHANNELS
         }
         if step < self.config.warmup_steps:
+            self._alarm_streak = 0
             for channel in CHANNELS:
                 self._channels[channel].update_reference(residuals[channel])
             zscores = {channel: 0.0 for channel in CHANNELS}
@@ -193,6 +211,7 @@ class MultiChannelCUSUM:
                 if state.cusum < self.config.threshold:
                     state.update_reference(residuals[channel])
         else:
+            self._alarm_streak = 0
             for channel in CHANNELS:
                 self._channels[channel].update_reference(residuals[channel])
                 self._rebaseline_values[channel].append(residuals[channel])
@@ -221,11 +240,18 @@ class MultiChannelCUSUM:
             and step >= self.config.warmup_steps
             and step - self._last_boundary >= self.config.min_dwell
         )
-        boundary = can_alarm and max_score >= self.config.threshold
+        alarm_candidate = (
+            can_alarm
+            and max_score >= self.config.threshold
+            and max(zscores.values()) >= self.config.min_zscore
+        )
+        self._alarm_streak = self._alarm_streak + 1 if alarm_candidate else 0
+        boundary = self._alarm_streak >= self.config.persistence
         if boundary:
             self._last_boundary = step
             self._armed = False
             self._stable_count = 0
+            self._alarm_streak = 0
             self._channels = {channel: _ChannelState() for channel in CHANNELS}
             for values in self._rebaseline_values.values():
                 values.clear()
@@ -309,6 +335,12 @@ class MultiChannelCUSUM:
             ),
             hysteresis=self._require_float(
                 config["hysteresis"], "detector state config"
+            ),
+            min_zscore=self._require_float(
+                config["min_zscore"], "detector state config", minimum=0.0
+            ),
+            persistence=self._require_int(
+                config["persistence"], "detector state config", minimum=1
             ),
         )
 
