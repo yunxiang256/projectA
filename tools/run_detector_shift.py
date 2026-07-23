@@ -43,7 +43,13 @@ def detector_shift_config(
     boundary_replay: bool = False,
     trainable_adapters: bool = False,
     shadow_config: ShadowConfig | None = None,
+    script: str = "train",
+    from_checkpoint: Path | None = None,
 ) -> dict[str, Any]:
+    if script not in {"train", "eval_only"}:
+        raise ValueError(f"unsupported run script: {script}")
+    if script == "eval_only" and from_checkpoint is None:
+        raise ValueError("eval_only requires from_checkpoint")
     if router_config is not None:
         if trainable_adapters:
             method = (
@@ -81,6 +87,10 @@ def detector_shift_config(
     }
     if shadow_config is not None:
         config["shadow_config"] = asdict(shadow_config)
+    if script != "train":
+        config["script"] = script
+    if from_checkpoint is not None:
+        config["from_checkpoint"] = str(from_checkpoint)
     return config
 
 
@@ -96,6 +106,8 @@ def run_detector_shift(
     boundary_replay: bool = False,
     trainable_adapters: bool = False,
     shadow_config: ShadowConfig | None = None,
+    script: str = "train",
+    from_checkpoint: Path | None = None,
 ) -> tuple[int, Path]:
     require_verified_upstream(upstream)
     config = detector_shift_config(
@@ -108,6 +120,8 @@ def run_detector_shift(
         boundary_replay,
         trainable_adapters,
         shadow_config,
+        script,
+        from_checkpoint,
     )
     identity = RunIdentity(
         str(config["method"]),
@@ -180,6 +194,10 @@ def run_detector_shift(
         "--logger.outputs",
         "jsonl",
     ])
+    if script != "train":
+        command.extend(["--script", script])
+    if from_checkpoint is not None:
+        command.extend(["--run.from_checkpoint", str(from_checkpoint.resolve())])
     environment = os.environ.copy()
     environment.setdefault("MUJOCO_GL", "egl")
     result = subprocess.run(command, check=False, env=environment)
@@ -214,6 +232,8 @@ def main() -> int:
     parser.add_argument("--task", required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--steps", type=int, default=2000)
+    parser.add_argument("--script", choices=("train", "eval_only"), default="train")
+    parser.add_argument("--from-checkpoint", type=Path)
     parser.add_argument(
         "--schedule-kind", choices=("abrupt", "gradual", "recurring"), required=True
     )
@@ -322,6 +342,8 @@ def main() -> int:
         boundary_replay=args.boundary_replay,
         trainable_adapters=args.trainable_adapters,
         shadow_config=shadow_config if args.enable_shadow else None,
+        script=args.script,
+        from_checkpoint=args.from_checkpoint,
     )
     print(run_dir)
     return returncode
