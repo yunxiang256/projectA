@@ -17,6 +17,7 @@ from shift_dreamer.router import (
     RouterConfig,
     SparseLikelihoodRouter,
 )
+from shift_dreamer.trainable_agent import dense_route_from_sparse
 
 DOMINANT_CHANNEL_CODES = {
     "mixed": 0,
@@ -37,6 +38,7 @@ class DetectingAgent:
         event_path: Path,
         router_config: RouterConfig | None = None,
         adapter_dir: Path | None = None,
+        trainable_adapters: bool = False,
     ) -> None:
         self._agent = agent
         self.config = config
@@ -47,11 +49,15 @@ class DetectingAgent:
         self._pending_state: Mapping[str, object] | None = None
         self._event_file: Any = None
         self._router_config = router_config
+        self._trainable_adapters = trainable_adapters
+        if trainable_adapters and router_config is None:
+            raise ValueError("trainable adapters require router configuration")
         if adapter_dir is not None and router_config is None:
             raise ValueError("adapter artifacts require router configuration")
         self.adapter_dir = Path(adapter_dir) if adapter_dir is not None else None
         self._adapter_event_file: Any = None
         self._routers: list[SparseLikelihoodRouter] = []
+        self._current_route: np.ndarray | None = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._agent, name)
@@ -62,11 +68,22 @@ class DetectingAgent:
         return carry
 
     def policy(self, carry: Any, obs: Mapping[str, Any], mode: str = "train"):
-        carry, acts, upstream_outs = self._agent.policy(carry, obs, mode)
         first = np.asarray(obs["is_first"], dtype=bool)
         batch_size = len(first)
         if len(self._detectors) != batch_size:
             raise ValueError("detector batch size does not match policy batch")
+        route_used: np.ndarray | None = None
+        policy_obs: Mapping[str, Any] = obs
+        if self._trainable_adapters and self._router_config is not None:
+            if self._current_route is None:
+                raise RuntimeError("adapter route state is not initialized")
+            route_used = self._current_route.copy()
+            route_used[first] = 0
+            policy_obs = dict(obs)
+            policy_obs["shift/adapter_route"] = route_used
+        carry, acts, upstream_outs = self._agent.policy(
+            carry, policy_obs, mode
+        )
         values = self._residual_batches(upstream_outs, batch_size)
         outputs = dict(upstream_outs)
         detector_outputs = self._empty_outputs(batch_size)
@@ -76,6 +93,8 @@ class DetectingAgent:
         )
         for index in range(batch_size):
             if first[index]:
+                if self._current_route is not None:
+                    self._current_route[index] = 0
                 self._fill_empty_event(detector_outputs, index)
                 if adapter_outputs is not None:
                     self._fill_empty_adapter(adapter_outputs, index)
@@ -95,6 +114,10 @@ class DetectingAgent:
             self._write_event(index, values, event)
         outputs.update(detector_outputs)
         if adapter_outputs is not None:
+            if self._trainable_adapters:
+                if route_used is None:
+                    raise RuntimeError("adapter route output is not initialized")
+                adapter_outputs["adapter/route"] = route_used
             outputs.update(adapter_outputs)
         return carry, acts, outputs
 
@@ -110,6 +133,10 @@ class DetectingAgent:
                 "routers": (
                     [router.state_dict() for router in self._routers]
                     if self._router_config is not None else None
+                ),
+                "current_route": (
+                    self._current_route.tolist()
+                    if self._current_route is not None else None
                 ),
             }
         return {
@@ -155,6 +182,11 @@ class DetectingAgent:
                 [SparseLikelihoodRouter(self._router_config) for _ in range(batch_size)]
                 if self._router_config is not None else []
             )
+            self._current_route = (
+                np.zeros((batch_size, self._router_config.capacity), np.float32)
+                if self._trainable_adapters and self._router_config is not None
+                else None
+            )
             return
         state = self._pending_state
         version = state.get("version")
@@ -164,6 +196,7 @@ class DetectingAgent:
         raw_regimes = state.get("regimes")
         raw_detectors = state.get("detectors")
         raw_routers = state.get("routers")
+        raw_current_route = state.get("current_route")
         if not isinstance(raw_steps, list) or not isinstance(raw_regimes, list):
             raise ValueError("shift_detector checkpoint counters")
         if not isinstance(raw_detectors, list) or len(raw_steps) != batch_size:
@@ -202,10 +235,27 @@ class DetectingAgent:
                 if not isinstance(raw_router, Mapping):
                     raise ValueError("shift_detector checkpoint router")
                 router.load_state_dict(raw_router)
+        current_route: np.ndarray | None = None
+        if self._trainable_adapters and self._router_config is not None:
+            if raw_current_route is None:
+                current_route = np.zeros(
+                    (batch_size, self._router_config.capacity), np.float32
+                )
+            else:
+                current_route = np.asarray(raw_current_route, np.float32)
+                expected = (batch_size, self._router_config.capacity)
+                if (
+                    current_route.shape != expected
+                    or not np.isfinite(current_route).all()
+                ):
+                    raise ValueError("shift_detector checkpoint current route")
+        elif raw_current_route is not None:
+            raise ValueError("shift_detector checkpoint route configuration")
         self._detectors = detectors
         self._steps = list(raw_steps)
         self._regimes = list(raw_regimes)
         self._routers = routers
+        self._current_route = current_route
         self._pending_state = None
 
     def _clear_detectors(self) -> None:
@@ -213,6 +263,7 @@ class DetectingAgent:
         self._steps = []
         self._regimes = []
         self._routers = []
+        self._current_route = None
         self._pending_state = None
 
     @staticmethod
@@ -263,6 +314,8 @@ class DetectingAgent:
         outputs["adapter/id_0"][index] = -1
         outputs["adapter/id_1"][index] = -1
         outputs["adapter/event"][index] = 0
+        if "adapter/route" in outputs:
+            outputs["adapter/route"][index] = 0
 
     def _fill_route(
         self,
@@ -280,6 +333,10 @@ class DetectingAgent:
         for slot, adapter_id in enumerate(decision.adapter_ids):
             outputs[f"adapter/id_{slot}"][index] = adapter_id
             outputs[f"adapter/weight_{slot}"][index] = decision.weights[slot]
+        if self._current_route is not None and self._router_config is not None:
+            self._current_route[index] = dense_route_from_sparse(
+                decision.adapter_ids, decision.weights, self._router_config.capacity
+            )
         raw_event = decision.event.get("event")
         event = raw_event if isinstance(raw_event, str) else ""
         outputs["adapter/event"][index] = {

@@ -38,6 +38,7 @@ ADAPTER_SPACE_SPECS = {
     "adapter/weight_0": elements.Space(np.float32),
     "adapter/weight_1": elements.Space(np.float32),
     "adapter/event": elements.Space(np.uint8),
+    "adapter/route": elements.Space(np.float32, (8,)),
 }
 
 
@@ -93,7 +94,8 @@ def _sample(distribution: Any) -> Any:
 
 
 def make_residual_agent_class(
-    base_agent: type[Any], include_adapter_spaces: bool = False
+    base_agent: type[Any], include_adapter_spaces: bool = False,
+    adapter_capacity: int = 8,
 ) -> type[Any]:
     """Create a DreamerV3 Agent subclass that emits online residual extras."""
 
@@ -111,6 +113,9 @@ def make_residual_agent_class(
             spaces.update(DETECTOR_SPACE_SPECS)
             if include_adapter_spaces:
                 spaces.update(ADAPTER_SPACE_SPECS)
+                spaces["adapter/route"] = elements.Space(
+                    np.float32, (adapter_capacity,)
+                )
             return spaces
 
         @property
@@ -125,9 +130,15 @@ def make_residual_agent_class(
             enc_carry, enc_entry, tokens = self.enc(
                 enc_carry, obs, reset, **kw
             )
-            dyn_carry, dyn_entry, feat = self.dyn.observe(
-                dyn_carry, tokens, prevact, reset, **kw
-            )
+            route = obs.get("shift/adapter_route")
+            if route is None:
+                dyn_carry, dyn_entry, feat = self.dyn.observe(
+                    dyn_carry, tokens, prevact, reset, **kw
+                )
+            else:
+                dyn_carry, dyn_entry, feat = self.dyn.observe(
+                    dyn_carry, tokens, prevact, reset, route=route, **kw
+                )
             dec_carry, dec_entry, recons = self.dec(
                 dec_carry, feat, reset, **kw
             )

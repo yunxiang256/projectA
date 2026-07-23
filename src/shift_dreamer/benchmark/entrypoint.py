@@ -17,6 +17,8 @@ from shift_dreamer.detecting_agent import DetectingAgent
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.online_residuals import make_residual_agent_class
 from shift_dreamer.router import RouterConfig
+from shift_dreamer.trainable_adapter import TrainableAdapterConfig
+from shift_dreamer.trainable_agent import make_trainable_agent_class
 from shift_dreamer.upstream import require_verified_upstream
 
 DETECTOR_CONFIG_FIELDS = (
@@ -113,15 +115,33 @@ def patch_upstream_make_agent(
     event_path: Path,
     router_config: RouterConfig | None = None,
     adapter_dir: Path | None = None,
+    trainable_adapters: bool = False,
+    adapter_config: TrainableAdapterConfig | None = None,
 ) -> None:
     original_make_agent = module.make_agent
     original_agent_class = agent_module.Agent
     residual_agent_class = make_residual_agent_class(
-        original_agent_class, include_adapter_spaces=router_config is not None
+        original_agent_class,
+        include_adapter_spaces=router_config is not None,
+        adapter_capacity=router_config.capacity if router_config else 8,
     )
 
     def make_agent(config: Any) -> DetectingAgent:
-        agent_module.Agent = residual_agent_class
+        selected_class = residual_agent_class
+        if trainable_adapters:
+            if router_config is None:
+                raise ValueError("trainable adapters require adapter config")
+            dyn_config = config.dyn[config.dyn.typ]
+            trainable_config = adapter_config or TrainableAdapterConfig(
+                capacity=router_config.capacity,
+                feature_dim=int(dyn_config["deter"]),
+                rank=router_config.rank,
+            )
+            rssm_module = importlib.import_module("dreamerv3.rssm")
+            selected_class = make_trainable_agent_class(
+                residual_agent_class, rssm_module, trainable_config
+            )
+        agent_module.Agent = selected_class
         try:
             agent = original_make_agent(config)
         finally:
@@ -134,6 +154,7 @@ def patch_upstream_make_agent(
             event_path,
             router_config=router_config,
             adapter_dir=adapter_dir,
+            trainable_adapters=trainable_adapters,
         )
 
     module.make_agent = make_agent
@@ -146,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--detector-config", type=Path)
     parser.add_argument("--adapter-config", type=Path)
+    parser.add_argument("--trainable-adapters", action="store_true")
     parser.add_argument("--boundary-replay", action="store_true")
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
@@ -154,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         args.detector_config is None
     ):
         parser.error("adapters and boundary replay require --detector-config")
+    if args.trainable_adapters and args.adapter_config is None:
+        parser.error("trainable adapters require --adapter-config")
     upstream = args.upstream.resolve()
     require_verified_upstream(upstream)
     schedule_config = json.loads(args.schedule.read_text(encoding="utf-8"))
@@ -176,6 +200,7 @@ def main(argv: list[str] | None = None) -> int:
             run_dir / "detector" / "events.jsonl",
             router_config=router_config,
             adapter_dir=run_dir / "adapter" if router_config is not None else None,
+            trainable_adapters=args.trainable_adapters,
         )
         if args.boundary_replay:
             patch_upstream_make_replay(
