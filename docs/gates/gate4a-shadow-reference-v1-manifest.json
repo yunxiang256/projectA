@@ -1,0 +1,38 @@
+{
+  "generated_at": "2026-07-23T10:52:39.254081+00:00",
+  "input_manifest": "outputs/shadow-detector-v1/shadow-detector-v1-manifest.json",
+  "input_manifest_sha256": "3090c04b7ea7606c68f9dca4acc4979e54b2eaf77d24cd60f7eb4c78f35c7668",
+  "runs": [
+    {
+      "event_count": 49950,
+      "event_sha256": "a0bf04c468603d20f576734ce1f047c64d2cf200779e4826f89a0f67c47dc29e",
+      "events": "outputs/shadow-detector-v1/calibration/dreamerv3-shadow-detector__dmc_cartpole_swingup__s0__4b9b70dd7819/detector/events.jsonl",
+      "exit_code": 0,
+      "identity_digest": "4b9b70dd7819",
+      "name": "dreamerv3-shadow-detector__dmc_cartpole_swingup__s0",
+      "run": "outputs/shadow-detector-v1/calibration/dreamerv3-shadow-detector__dmc_cartpole_swingup__s0__4b9b70dd7819"
+    },
+    {
+      "event_count": 9990,
+      "event_sha256": "37a8baccc426c825aa2c957adb319515ab7fa48d1549160df6ca9cd086ec9f15",
+      "events": "outputs/shadow-detector-v1/holdout-seed1/dreamerv3-shadow-detector__dmc_cartpole_swingup__s1__af68e3d779d9/detector/events.jsonl",
+      "exit_code": 0,
+      "identity_digest": "af68e3d779d9",
+      "name": "dreamerv3-shadow-detector__dmc_cartpole_swingup__s1",
+      "run": "outputs/shadow-detector-v1/holdout-seed1/dreamerv3-shadow-detector__dmc_cartpole_swingup__s1__af68e3d779d9"
+    },
+    {
+      "event_count": 9990,
+      "event_sha256": "c6f663cd5370b8d565eb44ba1c8542951bfa3b0c770dad15d8cf9af8d67aa2a3",
+      "events": "outputs/shadow-detector-v1/holdout-seed2/dreamerv3-shadow-detector__dmc_cartpole_swingup__s2__4d87acd43061/detector/events.jsonl",
+      "exit_code": 0,
+      "identity_digest": "4d87acd43061",
+      "name": "dreamerv3-shadow-detector__dmc_cartpole_swingup__s2",
+      "run": "outputs/shadow-detector-v1/holdout-seed2/dreamerv3-shadow-detector__dmc_cartpole_swingup__s2__4d87acd43061"
+    }
+  ],
+  "source_report": "outputs/shadow-detector-v1/shadow-detector-v1-report.json",
+  "source_report_sha256": "55a56d593b4a2e1be1ce8f89da170a9ae212adb2ab01e22194befd02ceef93e5",
+  "status": "PASS_HOLDOUTS_WITH_SCOPE_WARNING",
+  "version": 1
+}\n
