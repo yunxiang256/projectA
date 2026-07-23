@@ -75,7 +75,12 @@ def patch_upstream_make_env(
             / "oracle"
             / f"env{index:03d}-instance{instance:03d}.jsonl"
         )
-        return ShiftedEnv(env, schedule, oracle_path)
+        trajectory_path = (
+            run_dir
+            / "trajectory"
+            / f"env{index:03d}-instance{instance:03d}.jsonl"
+        )
+        return ShiftedEnv(env, schedule, oracle_path, trajectory_path)
 
     module.make_env = make_env
 
