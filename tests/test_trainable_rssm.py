@@ -235,3 +235,22 @@ def test_validate_dense_route_rejects_nonfinite_and_unnormalized() -> None:
         validate_dense_route(np.asarray([[np.nan, 0.0]]), 2)
     with np.testing.assert_raises_regex(ValueError, "normalized"):
         validate_dense_route(np.asarray([[0.2, 0.2]]), 2)
+
+
+def test_trainable_rssm_public_observe_rejects_invalid_route() -> None:
+    derived, carry, tokens, actions, reset, _routes = make_sequence_inputs()
+    with np.testing.assert_raises_regex(ValueError, "finite"):
+        derived.observe(
+            carry, tokens, actions, reset, False,
+            route=np.asarray([[[np.nan, 0.0], [0.0, 1.0], [1.0, 0.0]],
+                              [[0.0, 1.0], [1.0, 0.0], [0.0, 1.0]]],
+                             np.float32),
+        )
+
+
+def test_trainable_rssm_truncate_rejects_missing_route() -> None:
+    _base, derived = make_models()
+    with np.testing.assert_raises_regex(ValueError, "missing adapter_route"):
+        derived.truncate(
+            {"deter": np.zeros((2, 1, 8)), "stoch": np.zeros((2, 1, 2, 4))}
+        )

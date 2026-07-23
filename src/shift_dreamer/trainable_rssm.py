@@ -68,21 +68,21 @@ def make_trainable_rssm_class(
                 key: entries[key] for key in ("deter", "stoch")
             }
             result = dict(super().truncate(base_entries, carry))
-            if "adapter_route" in entries:
-                result["adapter_route"] = entries["adapter_route"][:, -1]
-            elif carry is not None and "adapter_route" in carry:
-                result["adapter_route"] = carry["adapter_route"]
-            else:
-                result["adapter_route"] = jnp.zeros(
-                    (result["deter"].shape[0], adapter_config.capacity),
-                    dtype=result["deter"].dtype,
-                )
+            if "adapter_route" not in entries:
+                raise ValueError("adapter replay entry missing adapter_route")
+            result["adapter_route"] = entries["adapter_route"][:, -1]
             return result
+
+        def _validate_route(self, route: Any) -> None:
+            if isinstance(route, jax.core.Tracer):
+                return
+            validate_dense_route(route, adapter_config.capacity)
 
         def _route(self, carry: Any, route: Any | None) -> Any:
             if route is None:
                 route = carry["adapter_route"]
             route = jnp.asarray(route, dtype=carry["deter"].dtype)
+            self._validate_route(route)
             expected = (*carry["deter"].shape[:-1], adapter_config.capacity)
             if route.shape != expected:
                 raise ValueError("route shape must match RSSM carry")
@@ -122,6 +122,8 @@ def make_trainable_rssm_class(
             self, carry: Any, tokens: Any, action: Any, reset: Any,
             training: Any, single: bool = False, route: Any | None = None,
         ) -> Any:
+            if route is not None:
+                self._validate_route(route)
             carry, tokens, action = nn.cast((carry, tokens, action))
             if single:
                 carry, (entry, feat) = self._observe(
@@ -201,6 +203,7 @@ def make_trainable_rssm_class(
             training: Any, route: Any | None = None,
         ) -> Any:
             if route is not None:
+                self._validate_route(route)
                 carry = dict(carry, adapter_route=route)
             return super().loss(carry, tokens, acts, reset, training)
 
