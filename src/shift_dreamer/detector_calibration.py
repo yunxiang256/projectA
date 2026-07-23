@@ -80,7 +80,11 @@ def _validate_event(event: object, previous: dict[int, int]) -> dict[str, object
         raise ValueError("non-finite detector probability")
     if event["dominant_channel"] not in DOMINANT_CHANNELS:
         raise ValueError("detector channel schema")
-    if type(event["boundary"]) is not bool or type(event["regime"]) is not int:
+    if (
+        type(event["boundary"]) is not bool
+        or type(event["regime"]) is not int
+        or event["regime"] < 0
+    ):
         raise ValueError("detector event types")
     diagnostics = event["diagnostics"]
     if not isinstance(diagnostics, dict) or set(diagnostics) != DIAGNOSTIC_KEYS:
@@ -143,9 +147,11 @@ def _case_metrics(
     by_env: dict[int, list[dict[str, object]]] = {}
     for event in events:
         by_env.setdefault(cast(int, event["env_index"]), []).append(event)
-    boundaries: list[int] = []
-    negative: list[float] = []
-    positive: list[float] = []
+    env_metrics: list[dict[str, object]] = []
+    all_boundaries: list[int] = []
+    pre_events = sum(
+        1 for event in events if cast(int, event["step"]) < shift_step
+    )
     for records in by_env.values():
         detector = MultiChannelCUSUM(config)
         trace: list[tuple[int, float, bool]] = []
@@ -153,37 +159,66 @@ def _case_metrics(
             residuals = cast(dict[str, float], event["residuals"])
             result = detector.update(residuals, cast(int, event["step"]))
             trace.append((result.step, result.change_probability, result.boundary))
-            if result.boundary:
-                boundaries.append(result.step)
-        first_boundary = min(
-            (step for step, _, boundary in trace if boundary and step >= shift_step),
-            default=None,
-        )
+        boundaries = [step for step, _, boundary in trace if boundary]
+        boundaries.sort()
+        all_boundaries.extend(boundaries)
+        pre = [step for step in boundaries if step < shift_step]
+        post = [step for step in boundaries if step >= shift_step]
+        first = post[0] if post else None
         post_stop = (
-            first_boundary + 1
-            if first_boundary is not None
-            else shift_step + auc_horizon
+            first + 1 if first is not None else shift_step + auc_horizon
         )
-        for step, score, _ in trace:
-            if shift_step - auc_horizon <= step < shift_step:
-                negative.append(score)
-            elif shift_step <= step < min(shift_step + auc_horizon, post_stop):
-                positive.append(score)
-    boundaries.sort()
-    pre = [step for step in boundaries if step < shift_step]
-    post = [step for step in boundaries if step >= shift_step]
-    first = post[0] if post else None
-    delay = first - shift_step if first is not None else None
-    pre_events = sum(1 for event in events if cast(int, event["step"]) < shift_step)
+        negative = [
+            score
+            for step, score, _ in trace
+            if shift_step - auc_horizon <= step < shift_step
+        ]
+        positive = [
+            score
+            for step, score, _ in trace
+            if shift_step <= step < min(shift_step + auc_horizon, post_stop)
+        ]
+        env_metrics.append(
+            {
+                "pre_false_alarms": len(pre),
+                "first_detection_delay": (
+                    first - shift_step if first is not None else None
+                ),
+                "missing_boundary": first is None,
+                "post_extra_alarms": max(0, len(post) - 1),
+                "auroc": _rank_auc(negative, positive),
+            }
+        )
+    all_boundaries.sort()
+    delays = [
+        cast(int, item["first_detection_delay"])
+        for item in env_metrics
+        if item["first_detection_delay"] is not None
+    ]
+    aucs = [
+        cast(float, item["auroc"])
+        for item in env_metrics
+        if item["auroc"] is not None
+    ]
+    missing = any(bool(item["missing_boundary"]) for item in env_metrics)
     return {
         "event_count": len(events),
-        "boundaries": boundaries,
-        "pre_false_alarms": len(pre),
-        "false_alarm_rate_per_10k": len(pre) / max(1, pre_events) * 10000.0,
-        "first_detection_delay": delay,
-        "missing_boundary": first is None,
-        "post_extra_alarms": max(0, len(post) - 1),
-        "auroc": _rank_auc(negative, positive),
+        "env_count": len(env_metrics),
+        "boundaries": all_boundaries,
+        "pre_false_alarms": sum(
+            cast(int, item["pre_false_alarms"]) for item in env_metrics
+        ),
+        "false_alarm_rate_per_10k": (
+            sum(cast(int, item["pre_false_alarms"]) for item in env_metrics)
+            / max(1, pre_events)
+            * 10000.0
+        ),
+        "first_detection_delay": max(delays) if not missing else None,
+        "missing_boundary": missing,
+        "post_extra_alarms": sum(
+            cast(int, item["post_extra_alarms"]) for item in env_metrics
+        ),
+        "auroc": sum(aucs) / len(aucs) if aucs else None,
     }
 
 
@@ -224,15 +259,22 @@ def rank_configs(
     paths = [case.path.resolve() for case in cases]
     if len(paths) != len(set(paths)):
         raise ValueError("calibration cases must use disjoint event logs")
+    loaded_cases = [
+        (
+            case,
+            load_events(case.path),
+            hashlib.sha256(case.path.read_bytes()).hexdigest(),
+        )
+        for case in cases
+    ]
     ranked: list[dict[str, object]] = []
     for config in configs:
-        per_case = [
-            {
-                "name": case.name,
-                **evaluate_case(case.path, case.shift_step, config, auc_horizon),
-            }
-            for case in cases
-        ]
+        per_case = []
+        for case, events, event_digest in loaded_cases:
+            metrics = _case_metrics(events, case.shift_step, config, auc_horizon)
+            metrics["case"] = str(case.path)
+            metrics["event_digest"] = event_digest
+            per_case.append({"name": case.name, **metrics})
         delays = [
             int(item["first_detection_delay"])
             for item in per_case

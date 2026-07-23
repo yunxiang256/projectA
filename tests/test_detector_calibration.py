@@ -66,6 +66,16 @@ def test_load_events_rejects_oracle_metadata(tmp_path: Path) -> None:
         load_events(path)
 
 
+def test_load_events_rejects_negative_regime(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    record = event(0, 0.1)
+    record["regime"] = -1
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="detector event types"):
+        load_events(path)
+
+
 def test_evaluate_case_reports_detection_and_false_alarms(tmp_path: Path) -> None:
     path = tmp_path / "events.jsonl"
     write_events(path, [0.1] * 20 + [5.0] * 20)

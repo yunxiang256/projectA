@@ -206,6 +206,8 @@ def main() -> int:
     parser.add_argument("--min-dwell", type=int, default=defaults.min_dwell)
     parser.add_argument("--cooldown", type=int, default=defaults.cooldown)
     parser.add_argument("--hysteresis", type=float, default=defaults.hysteresis)
+    parser.add_argument("--min-zscore", type=float, default=defaults.min_zscore)
+    parser.add_argument("--persistence", type=int, default=defaults.persistence)
     parser.add_argument("--enable-adapters", action="store_true")
     parser.add_argument("--trainable-adapters", action="store_true")
     parser.add_argument(
@@ -230,6 +232,8 @@ def main() -> int:
         min_dwell=args.min_dwell,
         cooldown=args.cooldown,
         hysteresis=args.hysteresis,
+        min_zscore=args.min_zscore,
+        persistence=args.persistence,
     )
     if args.adapter_top_k > 2:
         parser.error("runtime adapter top_k must be at most two")
