@@ -1,0 +1,170 @@
+{
+  "auc_horizon": 1000,
+  "config": {
+    "cooldown": 5000,
+    "drift": 0.5,
+    "hysteresis": 0.5,
+    "min_dwell": 1000,
+    "min_zscore": 1,
+    "persistence": 1,
+    "slow_drift": 0.1,
+    "slow_enabled": false,
+    "slow_min_zscore": 0.25,
+    "slow_persistence": 3,
+    "slow_threshold": 8.0,
+    "slow_window": 32,
+    "threshold": 8,
+    "two_sided": true,
+    "warmup_steps": 7000
+  },
+  "criteria": {
+    "auroc_min": 0.85,
+    "delay_max": 500,
+    "false_alarm_rate_per_10k_max": 1.0,
+    "post_extra_alarms_max": 1
+  },
+  "errors": [],
+  "manifest_digest": "a270d5f9607ce565d795c785df3ce25d6c860b1dc97ce7f10f43448b8ce70a38",
+  "records": [
+    {
+      "event_sha256": "d8c8e2f155321c4e0564e7737420d09ae63d8a1a2507ff35d86e299b9f1190db",
+      "events": "outputs/shadow-detector-v1/cross-task/cartpole-abrupt/dreamerv3-shadow-detector__dmc_cartpole_swingup__s3__61a75ee7036b/detector/events.jsonl",
+      "metrics": {
+        "auroc": 1.0,
+        "boundaries": [
+          7068
+        ],
+        "env_count": 1,
+        "event_count": 9990,
+        "event_digest": "d8c8e2f155321c4e0564e7737420d09ae63d8a1a2507ff35d86e299b9f1190db",
+        "false_alarm_rate_per_10k": 0.0,
+        "first_detection_delay": 68,
+        "missing_boundary": false,
+        "post_extra_alarms": 0,
+        "pre_false_alarms": 0
+      },
+      "passes_hard_gate": true,
+      "run": "outputs/shadow-detector-v1/cross-task/cartpole-abrupt/dreamerv3-shadow-detector__dmc_cartpole_swingup__s3__61a75ee7036b",
+      "schedule": "abrupt",
+      "shift_step": 7000,
+      "task": "cartpole"
+    },
+    {
+      "event_sha256": "65d3f81631e810efda762f96b330ab9e56b15868aa9dbedade09b248d152ac43",
+      "events": "outputs/shadow-detector-v1/cross-task/cartpole-gradual/dreamerv3-shadow-detector__dmc_cartpole_swingup__s3__04cf09c5bdf7/detector/events.jsonl",
+      "metrics": {
+        "auroc": 0.5,
+        "boundaries": [
+          7078
+        ],
+        "env_count": 1,
+        "event_count": 9990,
+        "event_digest": "65d3f81631e810efda762f96b330ab9e56b15868aa9dbedade09b248d152ac43",
+        "false_alarm_rate_per_10k": 0.0,
+        "first_detection_delay": 1078,
+        "missing_boundary": false,
+        "post_extra_alarms": 0,
+        "pre_false_alarms": 0
+      },
+      "passes_hard_gate": false,
+      "run": "outputs/shadow-detector-v1/cross-task/cartpole-gradual/dreamerv3-shadow-detector__dmc_cartpole_swingup__s3__04cf09c5bdf7",
+      "schedule": "gradual",
+      "shift_step": 6000,
+      "task": "cartpole"
+    },
+    {
+      "event_sha256": "6c7edb33a334f135cfaf81a735a40bbbe8a1216c1f5cf37bbd3bc78702c4193b",
+      "events": "outputs/shadow-detector-v1/cross-task/walker-abrupt/dreamerv3-shadow-detector__dmc_walker_walk__s3__ed7d8d50f1d2/detector/events.jsonl",
+      "metrics": {
+        "auroc": 0.8977272727272727,
+        "boundaries": [
+          7351
+        ],
+        "env_count": 1,
+        "event_count": 9990,
+        "event_digest": "6c7edb33a334f135cfaf81a735a40bbbe8a1216c1f5cf37bbd3bc78702c4193b",
+        "false_alarm_rate_per_10k": 0.0,
+        "first_detection_delay": 351,
+        "missing_boundary": false,
+        "post_extra_alarms": 0,
+        "pre_false_alarms": 0
+      },
+      "passes_hard_gate": true,
+      "run": "outputs/shadow-detector-v1/cross-task/walker-abrupt/dreamerv3-shadow-detector__dmc_walker_walk__s3__ed7d8d50f1d2",
+      "schedule": "abrupt",
+      "shift_step": 7000,
+      "task": "walker"
+    },
+    {
+      "event_sha256": "317d589baffd3eb94ecbf337ef0c3a2f65060c6ff15f88f14d124701b5bbcbaf",
+      "events": "outputs/shadow-detector-v1/cross-task/walker-gradual/dreamerv3-shadow-detector__dmc_walker_walk__s3__ee24ca03e3ef/detector/events.jsonl",
+      "metrics": {
+        "auroc": 0.5,
+        "boundaries": [
+          7191
+        ],
+        "env_count": 1,
+        "event_count": 9990,
+        "event_digest": "317d589baffd3eb94ecbf337ef0c3a2f65060c6ff15f88f14d124701b5bbcbaf",
+        "false_alarm_rate_per_10k": 0.0,
+        "first_detection_delay": 1191,
+        "missing_boundary": false,
+        "post_extra_alarms": 0,
+        "pre_false_alarms": 0
+      },
+      "passes_hard_gate": false,
+      "run": "outputs/shadow-detector-v1/cross-task/walker-gradual/dreamerv3-shadow-detector__dmc_walker_walk__s3__ee24ca03e3ef",
+      "schedule": "gradual",
+      "shift_step": 6000,
+      "task": "walker"
+    },
+    {
+      "event_sha256": "c34680cbcf821cf3743af0c6d4ac60fb7e8b7b192b8ef513340acb35fcddc8ed",
+      "events": "outputs/shadow-detector-v1/cross-task/cheetah-abrupt/dreamerv3-shadow-detector__dmc_cheetah_run__s3__739415e13266/detector/events.jsonl",
+      "metrics": {
+        "auroc": 1.0,
+        "boundaries": [
+          7120
+        ],
+        "env_count": 1,
+        "event_count": 9990,
+        "event_digest": "c34680cbcf821cf3743af0c6d4ac60fb7e8b7b192b8ef513340acb35fcddc8ed",
+        "false_alarm_rate_per_10k": 0.0,
+        "first_detection_delay": 120,
+        "missing_boundary": false,
+        "post_extra_alarms": 0,
+        "pre_false_alarms": 0
+      },
+      "passes_hard_gate": true,
+      "run": "outputs/shadow-detector-v1/cross-task/cheetah-abrupt/dreamerv3-shadow-detector__dmc_cheetah_run__s3__739415e13266",
+      "schedule": "abrupt",
+      "shift_step": 7000,
+      "task": "cheetah"
+    },
+    {
+      "event_sha256": "2477405093d35ad13257a216d27a58f1763ba49ec784a961d22488454fa485cb",
+      "events": "outputs/shadow-detector-v1/cross-task/cheetah-gradual/dreamerv3-shadow-detector__dmc_cheetah_run__s3__1cb20e50e8f2/detector/events.jsonl",
+      "metrics": {
+        "auroc": 0.5,
+        "boundaries": [
+          7117
+        ],
+        "env_count": 1,
+        "event_count": 9990,
+        "event_digest": "2477405093d35ad13257a216d27a58f1763ba49ec784a961d22488454fa485cb",
+        "false_alarm_rate_per_10k": 0.0,
+        "first_detection_delay": 1117,
+        "missing_boundary": false,
+        "post_extra_alarms": 0,
+        "pre_false_alarms": 0
+      },
+      "passes_hard_gate": false,
+      "run": "outputs/shadow-detector-v1/cross-task/cheetah-gradual/dreamerv3-shadow-detector__dmc_cheetah_run__s3__1cb20e50e8f2",
+      "schedule": "gradual",
+      "shift_step": 6000,
+      "task": "cheetah"
+    }
+  ],
+  "status": "FAIL_GRADUAL",
+  "version": 2
+}
