@@ -21,11 +21,15 @@ EVENT_KEYS = {
     "regime",
     "diagnostics",
 }
-DIAGNOSTIC_KEYS = {
+BASE_DIAGNOSTIC_KEYS = {
     *(f"{channel}/z" for channel in CHANNELS),
     *(f"{channel}/cusum" for channel in CHANNELS),
     "armed",
     "cooldown_remaining",
+}
+TWO_SIDED_DIAGNOSTIC_KEYS = BASE_DIAGNOSTIC_KEYS | {
+    *(f"{channel}/cusum_pos" for channel in CHANNELS),
+    *(f"{channel}/cusum_neg" for channel in CHANNELS),
 }
 DOMINANT_CHANNELS = {"mixed", *CHANNELS}
 FORBIDDEN_ORACLE_TERMS = ("oracle", "regime_id", "factor", "scale", "schedule")
@@ -87,7 +91,9 @@ def _validate_event(event: object, previous: dict[int, int]) -> dict[str, object
     ):
         raise ValueError("detector event types")
     diagnostics = event["diagnostics"]
-    if not isinstance(diagnostics, dict) or set(diagnostics) != DIAGNOSTIC_KEYS:
+    if not isinstance(diagnostics, dict) or set(diagnostics) not in (
+        BASE_DIAGNOSTIC_KEYS, TWO_SIDED_DIAGNOSTIC_KEYS
+    ):
         raise ValueError("detector diagnostics schema")
     if not all(_finite(value) for value in diagnostics.values()):
         raise ValueError("non-finite detector diagnostic")

@@ -21,6 +21,7 @@ from shift_dreamer.benchmark.schedule import (
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.experiments.identity import RunIdentity, config_digest, reserve_run
 from shift_dreamer.router import RouterConfig
+from shift_dreamer.shadow_reference import ShadowConfig
 from shift_dreamer.upstream import require_verified_upstream
 
 
@@ -33,6 +34,7 @@ def detector_shift_config(
     router_config: RouterConfig | None = None,
     boundary_replay: bool = False,
     trainable_adapters: bool = False,
+    shadow_config: ShadowConfig | None = None,
 ) -> dict[str, Any]:
     if router_config is not None:
         if trainable_adapters:
@@ -49,7 +51,11 @@ def detector_shift_config(
         method = "dreamerv3-detector-replay"
     else:
         method = "dreamerv3-online-detector"
-    return {
+    if shadow_config is not None:
+        method = method.replace(
+            "dreamerv3-online-detector", "dreamerv3-shadow-detector"
+        )
+    config = {
         "method": method,
         "configs": ["dmc_proprio", "debug"],
         "task": task,
@@ -65,6 +71,9 @@ def detector_shift_config(
         "boundary_replay": boundary_replay,
         "trainable_adapters": trainable_adapters,
     }
+    if shadow_config is not None:
+        config["shadow_config"] = asdict(shadow_config)
+    return config
 
 
 def run_detector_shift(
@@ -78,6 +87,7 @@ def run_detector_shift(
     router_config: RouterConfig | None = None,
     boundary_replay: bool = False,
     trainable_adapters: bool = False,
+    shadow_config: ShadowConfig | None = None,
 ) -> tuple[int, Path]:
     require_verified_upstream(upstream)
     config = detector_shift_config(
@@ -89,6 +99,7 @@ def run_detector_shift(
         router_config,
         boundary_replay,
         trainable_adapters,
+        shadow_config,
     )
     identity = RunIdentity(
         str(config["method"]),
@@ -107,6 +118,12 @@ def run_detector_shift(
         json.dumps(asdict(detector_config), indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+    shadow_path = run_dir / "shadow_config.json"
+    if shadow_config is not None:
+        shadow_path.write_text(
+            json.dumps(asdict(shadow_config), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
     adapter_path = run_dir / "adapter_config.json"
     if router_config is not None:
         adapter_path.write_text(
@@ -126,6 +143,8 @@ def run_detector_shift(
         "--detector-config",
         str(detector_path.resolve()),
     ]
+    if shadow_config is not None:
+        command.extend(["--shadow-config", str(shadow_path.resolve())])
     if router_config is not None:
         command.extend(["--adapter-config", str(adapter_path.resolve())])
     if trainable_adapters:
@@ -208,6 +227,12 @@ def main() -> int:
     parser.add_argument("--hysteresis", type=float, default=defaults.hysteresis)
     parser.add_argument("--min-zscore", type=float, default=defaults.min_zscore)
     parser.add_argument("--persistence", type=int, default=defaults.persistence)
+    parser.add_argument("--two-sided", action="store_true")
+    parser.add_argument("--enable-shadow", action="store_true")
+    parser.add_argument("--shadow-sync-interval", type=int, default=1000)
+    parser.add_argument("--shadow-freeze-probability", type=float, default=0.25)
+    parser.add_argument("--shadow-rebaseline-dwell", type=int, default=1000)
+    parser.add_argument("--shadow-epsilon", type=float, default=1e-6)
     parser.add_argument("--enable-adapters", action="store_true")
     parser.add_argument("--trainable-adapters", action="store_true")
     parser.add_argument(
@@ -234,6 +259,14 @@ def main() -> int:
         hysteresis=args.hysteresis,
         min_zscore=args.min_zscore,
         persistence=args.persistence,
+        two_sided=args.two_sided,
+    )
+    shadow_config = ShadowConfig(
+        enabled=True,
+        sync_interval=args.shadow_sync_interval,
+        freeze_probability=args.shadow_freeze_probability,
+        rebaseline_dwell=args.shadow_rebaseline_dwell,
+        epsilon=args.shadow_epsilon,
     )
     if args.adapter_top_k > 2:
         parser.error("runtime adapter top_k must be at most two")
@@ -261,6 +294,7 @@ def main() -> int:
         router_config=router_config,
         boundary_replay=args.boundary_replay,
         trainable_adapters=args.trainable_adapters,
+        shadow_config=shadow_config if args.enable_shadow else None,
     )
     print(run_dir)
     return returncode

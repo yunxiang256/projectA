@@ -10,6 +10,7 @@ from shift_dreamer.benchmark.entrypoint import (
     patch_upstream_make_env,
     patch_upstream_make_replay,
     router_config_from_file,
+    shadow_config_from_file,
 )
 from shift_dreamer.benchmark.schedule import (
     abrupt_schedule,
@@ -19,6 +20,7 @@ from shift_dreamer.boundary_replay import BoundaryAwareReplay
 from shift_dreamer.detecting_agent import DetectingAgent
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.router import RouterConfig
+from shift_dreamer.shadow_reference import ShadowConfig
 
 
 class FakeDMC:
@@ -115,6 +117,20 @@ def test_patch_upstream_make_agent_restores_class_on_error(tmp_path: Path) -> No
     else:
         raise AssertionError("expected construction failure")
     assert agent_module.Agent is original_class
+
+
+def test_shadow_config_file_is_exact(tmp_path: Path) -> None:
+    path = tmp_path / "shadow.json"
+    raw = {
+        "enabled": True,
+        "sync_interval": 20,
+        "freeze_probability": 0.25,
+        "rebaseline_dwell": 10,
+        "epsilon": 1e-6,
+    }
+    path.write_text(json.dumps(raw), encoding="utf-8")
+
+    assert shadow_config_from_file(path) == ShadowConfig(**raw)
 
 
 def test_router_config_file_is_exact_and_runtime_top_k_is_bounded(

@@ -73,7 +73,7 @@ class DetectingAgent:
     def init_policy(self, batch_size: int) -> Any:
         carry = self._agent.init_policy(batch_size)
         self._initialize_detectors(batch_size)
-        if self._shadow is not None:
+        if self._shadow is not None and self._shadow.enabled:
             self._shadow.init_policy(batch_size)
             self._shadow_probabilities = np.zeros(batch_size, np.float32)
         return carry
@@ -111,7 +111,7 @@ class DetectingAgent:
         carry, acts, upstream_outs = self._agent.policy(
             policy_carry, obs, mode
         )
-        if self._shadow is not None:
+        if self._shadow is not None and self._shadow.enabled:
             if self._shadow_probabilities is None:
                 raise RuntimeError("shadow probabilities are not initialized")
             next_step = max(self._steps, default=-1) + 1
@@ -151,7 +151,7 @@ class DetectingAgent:
                     adapter_outputs, index, values, self._steps[index]
                 )
             self._write_event(index, values, event)
-        if self._shadow is not None:
+        if self._shadow is not None and self._shadow.enabled:
             self._shadow.after_events(events)
         outputs.update(detector_outputs)
         if adapter_outputs is not None:
