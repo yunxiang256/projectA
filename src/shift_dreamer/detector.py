@@ -17,8 +17,11 @@ CONFIG_FIELDS = (
     "hysteresis",
     "min_zscore",
     "persistence",
+    "two_sided",
 )
-CHANNEL_STATE_FIELDS = ("count", "mean", "m2", "cusum")
+LEGACY_CONFIG_FIELDS = CONFIG_FIELDS[:-1]
+CHANNEL_STATE_FIELDS = ("count", "mean", "m2", "cusum_pos", "cusum_neg")
+LEGACY_CHANNEL_STATE_FIELDS = ("count", "mean", "m2", "cusum")
 STATE_FIELDS = (
     "version",
     "config",
@@ -30,7 +33,7 @@ STATE_FIELDS = (
     "alarm_streak",
     "rebaseline_values",
 )
-STATE_VERSION = 2
+STATE_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,7 @@ class DetectorConfig:
     hysteresis: float = 0.5
     min_zscore: float = 2.0
     persistence: int = 3
+    two_sided: bool = False
 
     def __post_init__(self) -> None:
         if self.warmup_steps < 0:
@@ -59,6 +63,8 @@ class DetectorConfig:
             raise ValueError("min_zscore must be finite and non-negative")
         if self.persistence <= 0:
             raise ValueError("persistence must be positive")
+        if not isinstance(self.two_sided, bool):
+            raise ValueError("two_sided must be boolean")
 
 
 @dataclass(frozen=True)
@@ -75,7 +81,12 @@ class _ChannelState:
     count: int = 0
     mean: float = 0.0
     m2: float = 0.0
-    cusum: float = 0.0
+    cusum_pos: float = 0.0
+    cusum_neg: float = 0.0
+
+    @property
+    def cusum(self) -> float:
+        return max(self.cusum_pos, self.cusum_neg)
 
     @property
     def scale(self) -> float:
@@ -128,13 +139,15 @@ class MultiChannelCUSUM:
                 "hysteresis": self.config.hysteresis,
                 "min_zscore": self.config.min_zscore,
                 "persistence": self.config.persistence,
+                "two_sided": self.config.two_sided,
             },
             "channels": {
                 channel: {
                     "count": channel_state.count,
                     "mean": channel_state.mean,
                     "m2": channel_state.m2,
-                    "cusum": channel_state.cusum,
+                    "cusum_pos": channel_state.cusum_pos,
+                    "cusum_neg": channel_state.cusum_neg,
                 }
                 for channel, channel_state in self._channels.items()
             },
@@ -152,14 +165,14 @@ class MultiChannelCUSUM:
     def load_state_dict(self, state: Mapping[str, object]) -> None:
         self._require_exact_keys(state, STATE_FIELDS, "detector state")
         version = self._require_int(state["version"], "detector state version")
-        if version != STATE_VERSION:
+        if version not in {2, STATE_VERSION}:
             raise ValueError("detector state version")
 
-        config = self._parse_config(state["config"])
+        config = self._parse_config(state["config"], version)
         if config != self.config:
             raise ValueError("detector state config")
 
-        channels = self._parse_channels(state["channels"])
+        channels = self._parse_channels(state["channels"], version)
         last_step = self._require_int(
             state["last_step"], "detector state last_step", minimum=-1
         )
@@ -188,14 +201,16 @@ class MultiChannelCUSUM:
     def update(self, residuals: Mapping[str, float], step: int) -> DetectorEvent:
         self._validate_input(residuals, step)
         self._last_step = step
-        zscores = {
-            channel: max(
-                0.0,
-                (residuals[channel] - self._channels[channel].mean)
-                / self._channels[channel].scale,
-            )
+        signed_zscores = {
+            channel: (residuals[channel] - self._channels[channel].mean)
+            / self._channels[channel].scale
             for channel in CHANNELS
         }
+        zscores = (
+            signed_zscores
+            if self.config.two_sided
+            else {channel: max(0.0, value) for channel, value in signed_zscores.items()}
+        )
         if step < self.config.warmup_steps:
             self._alarm_streak = 0
             for channel in CHANNELS:
@@ -204,20 +219,25 @@ class MultiChannelCUSUM:
         elif self._armed:
             for channel in CHANNELS:
                 state = self._channels[channel]
-                state.cusum = max(
-                    0.0,
-                    state.cusum + zscores[channel] - self.config.drift,
+                positive = max(0.0, zscores[channel])
+                negative = max(0.0, -zscores[channel]) if self.config.two_sided else 0.0
+                state.cusum_pos = max(
+                    0.0, state.cusum_pos + positive - self.config.drift
                 )
-                if state.cusum < self.config.threshold:
+                state.cusum_neg = max(
+                    0.0, state.cusum_neg + negative - self.config.drift
+                )
+                if max(state.cusum_pos, state.cusum_neg) < self.config.threshold:
                     state.update_reference(residuals[channel])
         else:
             self._alarm_streak = 0
             for channel in CHANNELS:
                 self._channels[channel].update_reference(residuals[channel])
                 self._rebaseline_values[channel].append(residuals[channel])
-            stable = max(zscores.values()) <= (
-                self.config.threshold * self.config.hysteresis
-            )
+            stable_score = max(
+                abs(value) for value in zscores.values()
+            ) if self.config.two_sided else max(zscores.values())
+            stable = stable_score <= self.config.threshold * self.config.hysteresis
             self._stable_count = self._stable_count + 1 if stable else 0
             rebaseline_period = self.config.cooldown + self.config.warmup_steps
             if (
@@ -225,15 +245,19 @@ class MultiChannelCUSUM:
                 and step - self._last_boundary >= rebaseline_period
             ):
                 self._channels = {
-                    channel: self._reference_from(
-                        self._rebaseline_values[channel]
-                    )
+                    channel: self._reference_from(self._rebaseline_values[channel])
                     for channel in CHANNELS
                 }
                 self._armed = True
                 self._stable_count = 0
 
         scores = {channel: self._channels[channel].cusum for channel in CHANNELS}
+        positive_scores = {
+            channel: self._channels[channel].cusum_pos for channel in CHANNELS
+        }
+        negative_scores = {
+            channel: self._channels[channel].cusum_neg for channel in CHANNELS
+        }
         max_score = max(scores.values())
         can_alarm = (
             self._armed
@@ -243,7 +267,7 @@ class MultiChannelCUSUM:
         alarm_candidate = (
             can_alarm
             and max_score >= self.config.threshold
-            and max(zscores.values()) >= self.config.min_zscore
+            and max(abs(value) for value in zscores.values()) >= self.config.min_zscore
         )
         self._alarm_streak = self._alarm_streak + 1 if alarm_candidate else 0
         boundary = self._alarm_streak >= self.config.persistence
@@ -259,6 +283,14 @@ class MultiChannelCUSUM:
         diagnostics = {
             **{f"{channel}/z": zscores[channel] for channel in CHANNELS},
             **{f"{channel}/cusum": scores[channel] for channel in CHANNELS},
+            **{
+                f"{channel}/cusum_pos": positive_scores[channel]
+                for channel in CHANNELS
+            },
+            **{
+                f"{channel}/cusum_neg": negative_scores[channel]
+                for channel in CHANNELS
+            },
             "armed": float(self._armed),
             "cooldown_remaining": float(
                 max(0, self.config.cooldown - (step - self._last_boundary))
@@ -314,9 +346,10 @@ class MultiChannelCUSUM:
             raise ValueError(label)
         return parsed
 
-    def _parse_config(self, value: object) -> DetectorConfig:
+    def _parse_config(self, value: object, version: int) -> DetectorConfig:
         config = self._require_mapping(value, "detector state config")
-        self._require_exact_keys(config, CONFIG_FIELDS, "detector state config")
+        expected = CONFIG_FIELDS if version >= STATE_VERSION else LEGACY_CONFIG_FIELDS
+        self._require_exact_keys(config, expected, "detector state config")
         return DetectorConfig(
             warmup_steps=self._require_int(
                 config["warmup_steps"], "detector state config", minimum=0
@@ -342,9 +375,15 @@ class MultiChannelCUSUM:
             persistence=self._require_int(
                 config["persistence"], "detector state config", minimum=1
             ),
+            two_sided=(
+                self._require_bool(config["two_sided"], "detector state config")
+                if version >= STATE_VERSION else False
+            ),
         )
 
-    def _parse_channels(self, value: object) -> dict[str, _ChannelState]:
+    def _parse_channels(
+        self, value: object, version: int
+    ) -> dict[str, _ChannelState]:
         channels = self._require_mapping(value, "detector state channels")
         self._require_exact_keys(channels, CHANNELS, "detector state channels")
         parsed = {}
@@ -352,8 +391,13 @@ class MultiChannelCUSUM:
             channel_state = self._require_mapping(
                 channels[channel], "detector state channels"
             )
+            expected = (
+                CHANNEL_STATE_FIELDS
+                if version >= STATE_VERSION
+                else LEGACY_CHANNEL_STATE_FIELDS
+            )
             self._require_exact_keys(
-                channel_state, CHANNEL_STATE_FIELDS, "detector state channels"
+                channel_state, expected, "detector state channels"
             )
             parsed[channel] = _ChannelState(
                 count=self._require_int(
@@ -365,8 +409,20 @@ class MultiChannelCUSUM:
                 m2=self._require_float(
                     channel_state["m2"], "detector state channels", minimum=0.0
                 ),
-                cusum=self._require_float(
-                    channel_state["cusum"], "detector state channels", minimum=0.0
+                cusum_pos=self._require_float(
+                    (
+                        channel_state["cusum_pos"]
+                        if version >= STATE_VERSION
+                        else channel_state["cusum"]
+                    ),
+                    "detector state channels", minimum=0.0
+                ),
+                cusum_neg=(
+                    self._require_float(
+                        channel_state["cusum_neg"],
+                        "detector state channels",
+                        minimum=0.0,
+                    ) if version >= STATE_VERSION else 0.0
                 ),
             )
         return parsed

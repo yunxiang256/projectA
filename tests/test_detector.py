@@ -197,3 +197,60 @@ def test_detector_state_rejects_missing_channels() -> None:
 
     with pytest.raises(ValueError, match="detector state channels"):
         detector.load_state_dict(state)
+
+
+def test_two_sided_detector_detects_negative_shift() -> None:
+    detector = MultiChannelCUSUM(
+        DetectorConfig(
+            warmup_steps=20,
+            threshold=6.0,
+            drift=0.5,
+            min_dwell=5,
+            cooldown=30,
+            two_sided=True,
+        )
+    )
+
+    events = [detector.update(residuals(), step) for step in range(20)]
+    events.extend(
+        detector.update(
+            residuals(dynamics=-5.0 if step >= 100 else 0.1), step
+        )
+        for step in range(20, 140)
+    )
+
+    boundaries = [event for event in events if event.boundary]
+    assert len(boundaries) == 1
+    assert 100 <= boundaries[0].step <= 105
+    assert boundaries[0].dominant_channel == "dynamics"
+    assert boundaries[0].diagnostics["dynamics/z"] < -2.0
+    assert boundaries[0].diagnostics["dynamics/cusum_neg"] >= 6.0
+
+
+def test_two_sided_state_round_trip_preserves_future_events() -> None:
+    config = DetectorConfig(
+        warmup_steps=10,
+        threshold=5.0,
+        min_dwell=5,
+        cooldown=10,
+        two_sided=True,
+    )
+    detector = MultiChannelCUSUM(config)
+    for step in range(50):
+        value = 0.1 if step < 20 else -5.0
+        detector.update(residuals(dynamics=value), step)
+
+    restored = MultiChannelCUSUM(config)
+    restored.load_state_dict(detector.state_dict())
+    assert restored.state_dict() == detector.state_dict()
+    for step in range(50, 80):
+        value = -5.0 if step < 60 else -9.0
+        assert restored.update(residuals(dynamics=value), step) == detector.update(
+            residuals(dynamics=value), step
+        )
+
+
+def test_two_sided_state_rejects_one_sided_configuration() -> None:
+    state = MultiChannelCUSUM(DetectorConfig(two_sided=True)).state_dict()
+    with pytest.raises(ValueError, match="detector state config"):
+        MultiChannelCUSUM(DetectorConfig(two_sided=False)).load_state_dict(state)
