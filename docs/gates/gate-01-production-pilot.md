@@ -17,6 +17,16 @@ runtime and measurement check, not evidence of superiority. The post-shift
 scores are noisy and do not justify expanding or pruning the method without
 the planned multi-seed screening.
 
+## Detector Diagnostic
+
+The SHIFT-Dreamer event log contains 49,950 per-step detector events. With the
+default detector configuration, it emitted 207 boundaries: 104 before the
+known shift at step 25,000 and 103 after it. The first post-shift boundary was
+step 25,168 (168-step delay), followed by repeated alarms roughly every few
+hundred steps. This is a high false-alarm burden for a single abrupt shift and
+must be addressed through detector re-baselining or calibration before the
+full production matrix is launched.
+
 Manifest: `docs/gates/gate-01-production-pilot-manifest.json`
 
 Run commands:
