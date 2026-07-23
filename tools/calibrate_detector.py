@@ -39,15 +39,19 @@ def _read_cases(
         name = record.get("name")
         raw_path = record.get("events")
         shift_step = record.get("shift_step")
+        slow_enabled = record.get("slow_enabled", False)
         if not isinstance(name, str) or not isinstance(raw_path, str):
             raise ValueError(f"{split} case identity")
         if type(shift_step) is not int or shift_step < 0:
             raise ValueError(f"{split} shift_step")
+        if not isinstance(slow_enabled, bool):
+            raise ValueError(f"{split} slow_enabled")
         cases.append(
             CalibrationCase(
                 name=name,
                 path=_resolve_event_path(manifest, raw_path),
                 shift_step=shift_step,
+                slow_enabled=slow_enabled,
             )
         )
     return tuple(cases)
@@ -126,7 +130,13 @@ def run_calibration(manifest_path: Path, output_path: Path) -> dict[str, object]
         results = tuple(
             {
                 "name": case.name,
-                **evaluate_case(case.path, case.shift_step, config, auc_horizon),
+                **evaluate_case(
+                    case.path,
+                    case.shift_step,
+                    config,
+                    auc_horizon,
+                    slow_enabled=case.slow_enabled,
+                ),
             }
             for case in validation
         )

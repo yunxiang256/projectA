@@ -27,9 +27,15 @@ BASE_DIAGNOSTIC_KEYS = {
     "armed",
     "cooldown_remaining",
 }
-TWO_SIDED_DIAGNOSTIC_KEYS = BASE_DIAGNOSTIC_KEYS | {
+FAST_DIAGNOSTIC_KEYS = BASE_DIAGNOSTIC_KEYS | {
     *(f"{channel}/cusum_pos" for channel in CHANNELS),
     *(f"{channel}/cusum_neg" for channel in CHANNELS),
+}
+TWO_SIDED_DIAGNOSTIC_KEYS = FAST_DIAGNOSTIC_KEYS
+SLOW_DIAGNOSTIC_KEYS = FAST_DIAGNOSTIC_KEYS | {
+    *(f"slow/{channel}/{name}" for channel in CHANNELS for name in (
+        "z", "cusum", "cusum_pos", "cusum_neg"
+    )),
 }
 DOMINANT_CHANNELS = {"mixed", *CHANNELS}
 FORBIDDEN_ORACLE_TERMS = ("oracle", "regime_id", "factor", "scale", "schedule")
@@ -40,12 +46,15 @@ class CalibrationCase:
     name: str
     path: Path
     shift_step: int
+    slow_enabled: bool = False
 
     def __post_init__(self) -> None:
         if not self.name:
             raise ValueError("case name must not be empty")
         if self.shift_step < 0:
             raise ValueError("shift_step must be non-negative")
+        if not isinstance(self.slow_enabled, bool):
+            raise ValueError("slow_enabled must be boolean")
 
 
 def _finite(value: object) -> bool:
@@ -56,7 +65,9 @@ def _finite(value: object) -> bool:
     )
 
 
-def _validate_event(event: object, previous: dict[int, int]) -> dict[str, object]:
+def _validate_event(
+    event: object, previous: dict[int, int], *, slow_enabled: bool = False
+) -> dict[str, object]:
     if not isinstance(event, dict):
         raise ValueError("detector event must be an object")
     encoded = json.dumps(event, sort_keys=True).lower()
@@ -91,16 +102,22 @@ def _validate_event(event: object, previous: dict[int, int]) -> dict[str, object
     ):
         raise ValueError("detector event types")
     diagnostics = event["diagnostics"]
-    if not isinstance(diagnostics, dict) or set(diagnostics) not in (
-        BASE_DIAGNOSTIC_KEYS, TWO_SIDED_DIAGNOSTIC_KEYS
-    ):
+    allowed_diagnostics = (
+        (SLOW_DIAGNOSTIC_KEYS,) if slow_enabled else (
+            BASE_DIAGNOSTIC_KEYS,
+            FAST_DIAGNOSTIC_KEYS,
+        )
+    )
+    if not isinstance(diagnostics, dict) or set(diagnostics) not in allowed_diagnostics:
         raise ValueError("detector diagnostics schema")
     if not all(_finite(value) for value in diagnostics.values()):
         raise ValueError("non-finite detector diagnostic")
     return event
 
 
-def load_events(path: Path) -> tuple[dict[str, object], ...]:
+def load_events(
+    path: Path, *, slow_enabled: bool = False
+) -> tuple[dict[str, object], ...]:
     if not path.is_file() or not path.stat().st_size:
         raise ValueError(f"detector event log missing or empty: {path}")
     previous: dict[int, int] = {}
@@ -114,7 +131,7 @@ def load_events(path: Path) -> tuple[dict[str, object], ...]:
             decoded = json.loads(line)
         except json.JSONDecodeError as error:
             raise ValueError(f"invalid detector event at line {line_number}") from error
-        events.append(_validate_event(decoded, previous))
+        events.append(_validate_event(decoded, previous, slow_enabled=slow_enabled))
     if not events:
         raise ValueError(f"detector event log missing or empty: {path}")
     return tuple(events)
@@ -233,10 +250,22 @@ def evaluate_case(
     shift_step: int,
     config: DetectorConfig,
     auc_horizon: int,
+    *,
+    slow_enabled: bool | None = None,
 ) -> dict[str, object]:
     if auc_horizon <= 0:
         raise ValueError("auc_horizon must be positive")
-    result = _case_metrics(load_events(path), shift_step, config, auc_horizon)
+    result = _case_metrics(
+        load_events(
+            path,
+            slow_enabled=config.slow_enabled
+            if slow_enabled is None
+            else slow_enabled,
+        ),
+        shift_step,
+        config,
+        auc_horizon,
+    )
     result["case"] = str(path)
     result["event_digest"] = hashlib.sha256(path.read_bytes()).hexdigest()
     return result
@@ -268,7 +297,7 @@ def rank_configs(
     loaded_cases = [
         (
             case,
-            load_events(case.path),
+            load_events(case.path, slow_enabled=case.slow_enabled),
             hashlib.sha256(case.path.read_bytes()).hexdigest(),
         )
         for case in cases
@@ -277,6 +306,10 @@ def rank_configs(
     for config in configs:
         per_case = []
         for case, events, event_digest in loaded_cases:
+            if config.slow_enabled != case.slow_enabled:
+                raise ValueError(
+                    "detector config slow_enabled must match calibration case"
+                )
             metrics = _case_metrics(events, case.shift_step, config, auc_horizon)
             metrics["case"] = str(case.path)
             metrics["event_digest"] = event_digest

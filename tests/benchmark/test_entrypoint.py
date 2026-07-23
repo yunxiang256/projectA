@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from shift_dreamer.benchmark.entrypoint import (
+    detector_config_from_file,
     patch_upstream_make_agent,
     patch_upstream_make_env,
     patch_upstream_make_replay,
@@ -131,6 +132,41 @@ def test_shadow_config_file_is_exact(tmp_path: Path) -> None:
     path.write_text(json.dumps(raw), encoding="utf-8")
 
     assert shadow_config_from_file(path) == ShadowConfig(**raw)
+
+
+def test_detector_config_file_accepts_legacy_and_expanded_schemas(
+    tmp_path: Path,
+) -> None:
+    legacy = {
+        "warmup_steps": 10,
+        "threshold": 6.0,
+        "drift": 0.5,
+        "min_dwell": 20,
+        "cooldown": 30,
+        "hysteresis": 0.5,
+        "min_zscore": 2.0,
+        "persistence": 3,
+        "two_sided": False,
+    }
+    path = tmp_path / "detector.json"
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    assert detector_config_from_file(path) == DetectorConfig(**legacy)
+
+    expanded = {
+        **legacy,
+        "slow_enabled": True,
+        "slow_window": 16,
+        "slow_threshold": 5.0,
+        "slow_drift": 0.2,
+        "slow_min_zscore": 0.3,
+        "slow_persistence": 2,
+    }
+    path.write_text(json.dumps(expanded), encoding="utf-8")
+    assert detector_config_from_file(path) == DetectorConfig(**expanded)
+
+    path.write_text(json.dumps({**legacy, "slow_enabled": True}), encoding="utf-8")
+    with pytest.raises(ValueError, match="detector config"):
+        detector_config_from_file(path)
 
 
 def test_router_config_file_is_exact_and_runtime_top_k_is_bounded(

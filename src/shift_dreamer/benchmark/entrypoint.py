@@ -22,7 +22,7 @@ from shift_dreamer.trainable_adapter import TrainableAdapterConfig
 from shift_dreamer.trainable_agent import make_trainable_agent_class
 from shift_dreamer.upstream import require_verified_upstream
 
-DETECTOR_CONFIG_FIELDS = (
+LEGACY_DETECTOR_CONFIG_FIELDS = (
     "warmup_steps",
     "threshold",
     "drift",
@@ -32,6 +32,14 @@ DETECTOR_CONFIG_FIELDS = (
     "min_zscore",
     "persistence",
     "two_sided",
+)
+EXPANDED_DETECTOR_CONFIG_FIELDS = LEGACY_DETECTOR_CONFIG_FIELDS + (
+    "slow_enabled",
+    "slow_window",
+    "slow_threshold",
+    "slow_drift",
+    "slow_min_zscore",
+    "slow_persistence",
 )
 SHADOW_CONFIG_FIELDS = (
     "enabled",
@@ -74,10 +82,12 @@ def patch_upstream_make_env(
 
 def detector_config_from_file(path: Path) -> DetectorConfig:
     raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict) or set(raw) != set(DETECTOR_CONFIG_FIELDS):
+    if not isinstance(raw, dict) or set(raw) not in (
+        set(LEGACY_DETECTOR_CONFIG_FIELDS),
+        set(EXPANDED_DETECTOR_CONFIG_FIELDS),
+    ):
         raise ValueError(
-            "detector config must contain exactly: "
-            + ", ".join(DETECTOR_CONFIG_FIELDS)
+            "detector config must contain exactly the legacy or expanded fields"
         )
     return DetectorConfig(**raw)
 

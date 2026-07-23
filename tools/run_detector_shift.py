@@ -18,11 +18,19 @@ from shift_dreamer.benchmark.schedule import (
     recurring_schedule,
     schedule_digest,
 )
-from shift_dreamer.detector import DetectorConfig
+from shift_dreamer.detector import LEGACY_CONFIG_FIELDS, DetectorConfig
 from shift_dreamer.experiments.identity import RunIdentity, config_digest, reserve_run
 from shift_dreamer.router import RouterConfig
 from shift_dreamer.shadow_reference import ShadowConfig
 from shift_dreamer.upstream import require_verified_upstream
+
+
+def detector_config_payload(config: DetectorConfig) -> dict[str, object]:
+    """Serialize the legacy schema unless the slow path is explicitly enabled."""
+    raw = asdict(config)
+    if not config.slow_enabled:
+        return {field: raw[field] for field in LEGACY_CONFIG_FIELDS}
+    return raw
 
 
 def detector_shift_config(
@@ -66,7 +74,7 @@ def detector_shift_config(
         "logger_outputs": ["jsonl"],
         "schedule": schedule.to_config(),
         "schedule_digest": schedule_digest(schedule),
-        "detector_config": asdict(detector_config),
+        "detector_config": detector_config_payload(detector_config),
         "router_config": asdict(router_config) if router_config is not None else None,
         "boundary_replay": boundary_replay,
         "trainable_adapters": trainable_adapters,
@@ -115,7 +123,8 @@ def run_detector_shift(
         encoding="utf-8",
     )
     detector_path.write_text(
-        json.dumps(asdict(detector_config), indent=2, sort_keys=True) + "\n",
+        json.dumps(detector_config_payload(detector_config), indent=2, sort_keys=True)
+        + "\n",
         encoding="utf-8",
     )
     shadow_path = run_dir / "shadow_config.json"
@@ -228,6 +237,18 @@ def main() -> int:
     parser.add_argument("--min-zscore", type=float, default=defaults.min_zscore)
     parser.add_argument("--persistence", type=int, default=defaults.persistence)
     parser.add_argument("--two-sided", action="store_true")
+    parser.add_argument("--slow-enabled", action="store_true")
+    parser.add_argument("--slow-window", type=int, default=defaults.slow_window)
+    parser.add_argument(
+        "--slow-threshold", type=float, default=defaults.slow_threshold
+    )
+    parser.add_argument("--slow-drift", type=float, default=defaults.slow_drift)
+    parser.add_argument(
+        "--slow-min-zscore", type=float, default=defaults.slow_min_zscore
+    )
+    parser.add_argument(
+        "--slow-persistence", type=int, default=defaults.slow_persistence
+    )
     parser.add_argument("--enable-shadow", action="store_true")
     parser.add_argument("--shadow-sync-interval", type=int, default=1000)
     parser.add_argument("--shadow-freeze-probability", type=float, default=0.25)
@@ -260,6 +281,12 @@ def main() -> int:
         min_zscore=args.min_zscore,
         persistence=args.persistence,
         two_sided=args.two_sided,
+        slow_enabled=args.slow_enabled,
+        slow_window=args.slow_window,
+        slow_threshold=args.slow_threshold,
+        slow_drift=args.slow_drift,
+        slow_min_zscore=args.slow_min_zscore,
+        slow_persistence=args.slow_persistence,
     )
     shadow_config = ShadowConfig(
         enabled=True,

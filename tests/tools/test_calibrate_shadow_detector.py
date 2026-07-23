@@ -4,7 +4,7 @@ from pathlib import Path
 from tools.calibrate_shadow_detector import run_calibration
 
 
-def write_events(path: Path, count: int, shift: int) -> None:
+def write_events(path: Path, count: int, shift: int, *, slow: bool = False) -> None:
     lines = []
     for step in range(count):
         value = 0.1 if step < shift else 2.0
@@ -17,6 +17,14 @@ def write_events(path: Path, count: int, shift: int) -> None:
             "armed": 1.0,
             "cooldown_remaining": 0.0,
         }
+        if slow:
+            diagnostics.update(
+                {
+                    f"slow/{channel}/{name}": 0.0
+                    for channel in channels
+                    for name in ("z", "cusum", "cusum_pos", "cusum_neg")
+                }
+            )
         lines.append(
             json.dumps(
                 {
@@ -67,3 +75,43 @@ def test_shadow_calibration_uses_disjoint_holdout(tmp_path: Path) -> None:
     assert report["candidate_count"] == 1
     assert report["validation"][0]["ranking_source"] == "calibration"
     assert report["validation"][0]["config"]["two_sided"] is True
+
+
+def test_slow_calibration_case_accepts_slow_diagnostics(tmp_path: Path) -> None:
+    calibration = tmp_path / "calibration-slow.jsonl"
+    validation = tmp_path / "validation-slow.jsonl"
+    write_events(calibration, 30, 15, slow=True)
+    write_events(validation, 30, 15, slow=True)
+    manifest = tmp_path / "manifest-slow.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "auc_horizon": 5,
+                "top_k": 1,
+                "calibration": [
+                    {
+                        "name": "cal",
+                        "events": str(calibration),
+                        "shift_step": 15,
+                        "slow_enabled": True,
+                    }
+                ],
+                "validation": [
+                    {
+                        "name": "val",
+                        "events": str(validation),
+                        "shift_step": 15,
+                        "slow_enabled": True,
+                    }
+                ],
+                "grid": {"slow_enabled": [True]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = run_calibration(manifest, tmp_path / "report-slow.json")
+
+    assert report["candidate_count"] == 1
+    assert report["validation"][0]["config"]["slow_enabled"] is True

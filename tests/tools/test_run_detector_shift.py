@@ -8,7 +8,11 @@ from shift_dreamer.benchmark.schedule import abrupt_schedule, schedule_digest
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.router import RouterConfig
 from shift_dreamer.shadow_reference import ShadowConfig
-from tools.run_detector_shift import run_detector_shift
+from tools.run_detector_shift import (
+    detector_config_payload,
+    main,
+    run_detector_shift,
+)
 
 
 def test_detector_launcher_persists_config_and_enables_entrypoint(
@@ -41,9 +45,11 @@ def test_detector_launcher_persists_config_and_enables_entrypoint(
     assert returncode == 0
     assert config["method"] == "dreamerv3-online-detector"
     assert config["schedule_digest"] == schedule_digest(schedule)
-    assert config["detector_config"] == asdict(detector_config)
-    assert json.loads((run_dir / "detector_config.json").read_text()) == asdict(
-        detector_config
+    expected_payload = detector_config_payload(detector_config)
+    assert config["detector_config"] == expected_payload
+    assert (
+        json.loads((run_dir / "detector_config.json").read_text())
+        == expected_payload
     )
     command = captured["command"]
     assert command[:3] == [sys.executable, "-m", "shift_dreamer.benchmark.entrypoint"]
@@ -52,6 +58,74 @@ def test_detector_launcher_persists_config_and_enables_entrypoint(
     assert captured["check"] is False
     assert captured["env"]["MUJOCO_GL"] == "egl"
     assert (run_dir / "exit_code.txt").read_text() == "0\n"
+
+
+def test_disabled_detector_payload_preserves_legacy_identity_fields() -> None:
+    payload = detector_config_payload(DetectorConfig())
+    assert set(payload) == {
+        "warmup_steps",
+        "threshold",
+        "drift",
+        "min_dwell",
+        "cooldown",
+        "hysteresis",
+        "min_zscore",
+        "persistence",
+        "two_sided",
+    }
+
+
+def test_detector_launcher_cli_persists_slow_config(
+    tmp_path: Path, monkeypatch
+) -> None:
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        "tools.run_detector_shift.require_verified_upstream", lambda _root: None
+    )
+
+    def fake_run(command, check, env):
+        captured.update(command=command, check=check, env=env)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("tools.run_detector_shift.subprocess.run", fake_run)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_detector_shift.py",
+            "--upstream",
+            str(tmp_path / "upstream"),
+            "--output-root",
+            str(tmp_path / "outputs"),
+            "--task",
+            "dmc_cartpole_swingup",
+            "--seed",
+            "0",
+            "--steps",
+            "200",
+            "--schedule-kind",
+            "gradual",
+            "--slow-enabled",
+            "--slow-window",
+            "16",
+            "--slow-threshold",
+            "5.0",
+            "--slow-drift",
+            "0.2",
+            "--slow-min-zscore",
+            "0.3",
+            "--slow-persistence",
+            "2",
+        ],
+    )
+
+    assert main() == 0
+    run_dir = next((tmp_path / "outputs").iterdir())
+    config = json.loads((run_dir / "config.json").read_text())
+    assert config["detector_config"]["slow_enabled"] is True
+    assert config["detector_config"]["slow_window"] == 16
+    assert config["detector_config"]["slow_persistence"] == 2
+    assert captured["check"] is False
 
 
 def test_detector_launcher_enables_adapter_and_boundary_replay_explicitly(

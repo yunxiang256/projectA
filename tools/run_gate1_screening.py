@@ -18,6 +18,7 @@ from shift_dreamer.benchmark.schedule import (
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.experiments.identity import config_digest
 from shift_dreamer.router import RouterConfig
+from tools.run_detector_shift import detector_config_payload
 
 DEFAULT_TASKS = (
     "dmc_cartpole_swingup",
@@ -65,7 +66,7 @@ def _config(case: dict[str, Any], schedule: ShiftSchedule) -> dict[str, Any]:
     return {
         "method": case["method"],
         **base,
-        "detector_config": asdict(DetectorConfig()),
+        "detector_config": detector_config_payload(DetectorConfig()),
         "router_config": asdict(router),
         "boundary_replay": False,
         "trainable_adapters": True,
