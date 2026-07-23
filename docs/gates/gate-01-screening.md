@@ -8,12 +8,27 @@ The screening matrix contains 36 identity-stable cases:
 - 3 seeds: 0, 1, and 2;
 - smoke budget: 500 environment steps per case.
 
-| Task | Schedule | Seed | DreamerV3 | SHIFT-Dreamer | Baseline train FPS | SHIFT train FPS | Status |
-| --- | --- | ---: | --- | --- | ---: | ---: | --- |
-| dmc_cartpole_swingup | abrupt mass | 0 | `outputs/gate1/baseline/dreamerv3-shift-benchmark__dmc_cartpole_swingup__s0__d7e12761b5db` | `outputs/gate1/shift/shift-dreamer-trainable-adapter__dmc_cartpole_swingup__s0__e081695e1fc8` | 380.15 | 275.28 | PASS |
+| Result | Count |
+| --- | ---: |
+| Completed with exit code `0` and checkpoint | 36 |
+| Failed or incomplete | 0 |
 
-Both completed runs exited with code `0` and contain checkpoints. At 500 steps, the score stream is empty because the smoke budget is intended to validate execution and artifact contracts; it is not a performance comparison. The full matrix should use the configured production budget before any scientific conclusion.
+All 36 cases exited with code `0` and contain checkpoints. The manifest records each identity-stable output directory and configuration digest. At 500 steps, the score stream is empty because the smoke budget is intended to validate execution and artifact contracts; it is not a performance comparison. The full matrix should use the configured production budget before any scientific conclusion.
+
+To resume one case on the server:
+
+```bash
+cd /workspace/projectA
+export PATH=/root/miniconda3/envs/shift-dreamer/bin:$PATH
+PYTHONPATH=. python tools/run_gate1_screening.py --steps 500 --index <index>
+```
+
+To launch the full matrix sequentially:
+
+```bash
+PYTHONPATH=. python tools/run_gate1_screening.py --steps <production_steps> --all
+```
 
 Manifest: `docs/gates/gate-01-screening-manifest.json`
 
-Gate 1 status: MATRIX READY; 2/36 cases executed.
+Gate 1 status: SMOKE MATRIX COMPLETE; 36/36 cases executed successfully. Production-budget screening is still pending.
