@@ -164,6 +164,31 @@ def test_facade_rejects_router_checkpoint_batch_mismatch(tmp_path: Path) -> None
         restored.init_policy(2)
 
 
+def test_facade_accepts_checkpoint_created_before_policy_initialization(
+    tmp_path: Path,
+) -> None:
+    facade = DetectingAgent(
+        FakeInnerAgent(), config(), tmp_path / "events.jsonl"
+    )
+    facade.load(
+        {
+            "base_agent": {"inner": 0},
+            "shift_detector": {
+                "version": 1,
+                "steps": [],
+                "regimes": [],
+                "detectors": [],
+                "routers": None,
+                "current_route": None,
+            },
+        }
+    )
+
+    facade.init_policy(2)
+
+    assert facade.save()["shift_detector"]["steps"] == [-1, -1]
+
+
 def test_facade_rejects_residual_batch_shape(tmp_path: Path) -> None:
     inner = FakeInnerAgent()
     facade = DetectingAgent(inner, config(), tmp_path / "events.jsonl")

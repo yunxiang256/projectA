@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
+import jax
 import numpy as np
 
 from shift_dreamer.detector import CHANNELS, DetectorConfig, MultiChannelCUSUM
@@ -73,16 +74,32 @@ class DetectingAgent:
         if len(self._detectors) != batch_size:
             raise ValueError("detector batch size does not match policy batch")
         route_used: np.ndarray | None = None
-        policy_obs: Mapping[str, Any] = obs
+        policy_carry = carry
         if self._trainable_adapters and self._router_config is not None:
             if self._current_route is None:
                 raise RuntimeError("adapter route state is not initialized")
             route_used = self._current_route.copy()
             route_used[first] = 0
-            policy_obs = dict(obs)
-            policy_obs["shift/adapter_route"] = route_used
+            try:
+                enc_carry, dyn_carry, dec_carry, prevact = carry
+                policy_carry = (
+                    enc_carry,
+                    dict(
+                        dyn_carry,
+                        adapter_route=[
+                            jax.device_put(route_used[index])
+                            for index in range(batch_size)
+                        ],
+                    ),
+                    dec_carry,
+                    prevact,
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    "trainable adapter policy carry must contain RSSM route"
+                ) from error
         carry, acts, upstream_outs = self._agent.policy(
-            carry, policy_obs, mode
+            policy_carry, obs, mode
         )
         values = self._residual_batches(upstream_outs, batch_size)
         outputs = dict(upstream_outs)
@@ -189,6 +206,13 @@ class DetectingAgent:
             )
             return
         state = self._pending_state
+        if (
+            state.get("steps") == []
+            and state.get("regimes") == []
+            and state.get("detectors") == []
+        ):
+            self._pending_state = None
+            return self._initialize_detectors(batch_size)
         version = state.get("version")
         if version != STATE_VERSION:
             raise ValueError("shift_detector checkpoint version")

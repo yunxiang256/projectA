@@ -93,3 +93,35 @@ def test_detector_launcher_enables_adapter_and_boundary_replay_explicitly(
     )
     assert "--adapter-config" in command
     assert "--boundary-replay" in command
+
+
+def test_detector_launcher_enables_trainable_adapters_explicitly(
+    tmp_path: Path, monkeypatch
+) -> None:
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        "tools.run_detector_shift.require_verified_upstream", lambda _root: None
+    )
+
+    def fake_run(command, check, env):
+        captured.update(command=command, check=check, env=env)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("tools.run_detector_shift.subprocess.run", fake_run)
+    router_config = RouterConfig(capacity=2, top_k=2, context_dim=3, rank=2)
+    _, run_dir = run_detector_shift(
+        tmp_path / "upstream",
+        tmp_path / "outputs",
+        "dmc_cartpole_swingup",
+        0,
+        500,
+        abrupt_schedule("mass", 250, 1.5),
+        DetectorConfig(),
+        router_config=router_config,
+        trainable_adapters=True,
+    )
+
+    config = json.loads((run_dir / "config.json").read_text())
+    assert config["method"] == "shift-dreamer-trainable-adapter"
+    assert config["trainable_adapters"] is True
+    assert "--trainable-adapters" in captured["command"]

@@ -28,12 +28,18 @@ class RouteRecordingAgent:
         self.calls = 0
 
     def init_policy(self, batch_size: int) -> tuple[object, ...]:
-        return (np.zeros((batch_size, 1), np.float32),)
+        return (
+            np.zeros((batch_size, 1), np.float32),
+            {"adapter_route": np.zeros((batch_size, 2), np.float32)},
+            np.zeros((batch_size, 1), np.float32),
+            {"action": np.zeros((batch_size, 1), np.float32)},
+        )
 
     def policy(self, carry, obs, mode="train"):
         del mode
         self.calls += 1
-        self.routes.append(np.asarray(obs["shift/adapter_route"]).copy())
+        del obs
+        self.routes.append(np.asarray(carry[1]["adapter_route"]).copy())
         residuals = np.zeros(2, np.float32)
         return carry, {}, {key: residuals.copy() for key in RESIDUAL_KEYS}
 

@@ -131,7 +131,8 @@ def patch_upstream_make_agent(
         if trainable_adapters:
             if router_config is None:
                 raise ValueError("trainable adapters require adapter config")
-            dyn_config = config.dyn[config.dyn.typ]
+            agent_config = getattr(config, "agent", config)
+            dyn_config = agent_config.dyn[agent_config.dyn.typ]
             trainable_config = adapter_config or TrainableAdapterConfig(
                 capacity=router_config.capacity,
                 feature_dim=int(dyn_config["deter"]),

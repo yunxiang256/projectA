@@ -79,7 +79,9 @@ def make_trainable_agent_class(
             expected = (*obs["is_first"].shape, adapter_config.capacity)
             if route.shape != expected:
                 raise ValueError("adapter replay route shape")
-            return self._with_route(carry, route), obs, prevact, stepid
+            obs = dict(obs, **{"adapter/route": route})
+            static_route = route[:, -1]
+            return self._with_route(carry, static_route), obs, prevact, stepid
 
         def loss(self, carry: Any, obs: Mapping[str, Any], prevact: Any, training: Any):
             route = obs.get("adapter/route")

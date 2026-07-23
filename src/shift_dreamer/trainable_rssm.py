@@ -137,6 +137,8 @@ def make_trainable_rssm_class(
             dense_route: Any = (
                 route if route is not None else carry["adapter_route"]
             )
+            if route is None and dense_route.ndim == 3:
+                carry = dict(carry, adapter_route=dense_route[:, 0])
             if dense_route.ndim == 2:
                 dense_route = jnp.broadcast_to(
                     dense_route[:, None, :],

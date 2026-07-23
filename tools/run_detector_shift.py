@@ -32,12 +32,19 @@ def detector_shift_config(
     detector_config: DetectorConfig,
     router_config: RouterConfig | None = None,
     boundary_replay: bool = False,
+    trainable_adapters: bool = False,
 ) -> dict[str, Any]:
     if router_config is not None:
-        method = (
-            "shift-dreamer-adapter-replay"
-            if boundary_replay else "shift-dreamer-adapter"
-        )
+        if trainable_adapters:
+            method = (
+                "shift-dreamer-trainable-adapter-replay"
+                if boundary_replay else "shift-dreamer-trainable-adapter"
+            )
+        else:
+            method = (
+                "shift-dreamer-adapter-replay"
+                if boundary_replay else "shift-dreamer-adapter"
+            )
     elif boundary_replay:
         method = "dreamerv3-detector-replay"
     else:
@@ -56,6 +63,7 @@ def detector_shift_config(
         "detector_config": asdict(detector_config),
         "router_config": asdict(router_config) if router_config is not None else None,
         "boundary_replay": boundary_replay,
+        "trainable_adapters": trainable_adapters,
     }
 
 
@@ -69,10 +77,18 @@ def run_detector_shift(
     detector_config: DetectorConfig,
     router_config: RouterConfig | None = None,
     boundary_replay: bool = False,
+    trainable_adapters: bool = False,
 ) -> tuple[int, Path]:
     require_verified_upstream(upstream)
     config = detector_shift_config(
-        task, seed, steps, schedule, detector_config, router_config, boundary_replay
+        task,
+        seed,
+        steps,
+        schedule,
+        detector_config,
+        router_config,
+        boundary_replay,
+        trainable_adapters,
     )
     identity = RunIdentity(
         str(config["method"]),
@@ -112,6 +128,8 @@ def run_detector_shift(
     ]
     if router_config is not None:
         command.extend(["--adapter-config", str(adapter_path.resolve())])
+    if trainable_adapters:
+        command.append("--trainable-adapters")
     if boundary_replay:
         command.append("--boundary-replay")
     command.extend([
@@ -189,6 +207,7 @@ def main() -> int:
     parser.add_argument("--cooldown", type=int, default=defaults.cooldown)
     parser.add_argument("--hysteresis", type=float, default=defaults.hysteresis)
     parser.add_argument("--enable-adapters", action="store_true")
+    parser.add_argument("--trainable-adapters", action="store_true")
     parser.add_argument(
         "--adapter-capacity", type=int, default=adapter_defaults.capacity
     )
@@ -214,6 +233,8 @@ def main() -> int:
     )
     if args.adapter_top_k > 2:
         parser.error("runtime adapter top_k must be at most two")
+    if args.trainable_adapters and not args.enable_adapters:
+        parser.error("trainable adapters require --enable-adapters")
     router_config = (
         RouterConfig(
             capacity=args.adapter_capacity,
@@ -235,6 +256,7 @@ def main() -> int:
         detector_config,
         router_config=router_config,
         boundary_replay=args.boundary_replay,
+        trainable_adapters=args.trainable_adapters,
     )
     print(run_dir)
     return returncode
