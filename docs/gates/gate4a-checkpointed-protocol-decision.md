@@ -48,6 +48,17 @@ The protocol removes the known online-training drift confound, but this
 checkpoint/model pair still does not make the mass shift identifiable. This is
 evidence against claiming that protocol repair alone solved Gate 4A.
 
+
+## Physics observability check
+
+Using DMC Cartpole with the same seed, initial state, and 200 identical random
+actions, the unshifted and mass-1.5 trajectories were identical before step
+100 (pre_max=0.0). After mutating body_mass at step 100, the first state
+difference was 0.0449, the maximum was 0.3517, and the mean difference over
+the final 50 steps was 0.2589. The schedule therefore creates a measurable
+physical transition; the detector failure is downstream of environment
+observability rather than a no-op mass mutation.
+
 ## Decision
 
 Keep the 220--320-run paper matrix blocked. The next controlled experiment is
