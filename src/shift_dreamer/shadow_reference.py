@@ -235,7 +235,7 @@ class ShadowReference:
         )
         if any(not hasattr(self.agent, name) for name in required):
             raise ValueError("shadow policy contract is incomplete")
-        from embodied.jax import internal
+        from embodied.jax import internal  # pyright: ignore[reportMissingImports]
 
         with self.agent.policy_lock:
             obs_device = internal.device_put(obs, self.agent.policy_sharded)
