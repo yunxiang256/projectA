@@ -18,6 +18,7 @@ from shift_dreamer.router import (
     RouterConfig,
     SparseLikelihoodRouter,
 )
+from shift_dreamer.shadow_reference import ShadowConfig, ShadowReference
 from shift_dreamer.trainable_agent import dense_route_from_sparse
 
 DOMINANT_CHANNEL_CODES = {
@@ -40,6 +41,7 @@ class DetectingAgent:
         router_config: RouterConfig | None = None,
         adapter_dir: Path | None = None,
         trainable_adapters: bool = False,
+        shadow_config: ShadowConfig | None = None,
     ) -> None:
         self._agent = agent
         self.config = config
@@ -59,6 +61,11 @@ class DetectingAgent:
         self._adapter_event_file: Any = None
         self._routers: list[SparseLikelihoodRouter] = []
         self._current_route: np.ndarray | None = None
+        self._shadow = (
+            ShadowReference(agent, shadow_config)
+            if shadow_config is not None else None
+        )
+        self._shadow_probabilities: np.ndarray | None = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._agent, name)
@@ -66,6 +73,9 @@ class DetectingAgent:
     def init_policy(self, batch_size: int) -> Any:
         carry = self._agent.init_policy(batch_size)
         self._initialize_detectors(batch_size)
+        if self._shadow is not None:
+            self._shadow.init_policy(batch_size)
+            self._shadow_probabilities = np.zeros(batch_size, np.float32)
         return carry
 
     def policy(self, carry: Any, obs: Mapping[str, Any], mode: str = "train"):
@@ -101,13 +111,22 @@ class DetectingAgent:
         carry, acts, upstream_outs = self._agent.policy(
             policy_carry, obs, mode
         )
-        values = self._residual_batches(upstream_outs, batch_size)
+        if self._shadow is not None:
+            if self._shadow_probabilities is None:
+                raise RuntimeError("shadow probabilities are not initialized")
+            next_step = max(self._steps, default=-1) + 1
+            self._shadow.before_policy(next_step, self._shadow_probabilities)
+            shadow_outs = self._shadow.policy(obs, mode)
+            values = self._shadow.contrast_batches(upstream_outs, shadow_outs)
+        else:
+            values = self._residual_batches(upstream_outs, batch_size)
         outputs = dict(upstream_outs)
         detector_outputs = self._empty_outputs(batch_size)
         adapter_outputs = (
             self._empty_adapter_outputs(batch_size)
             if self._router_config is not None else None
         )
+        events: list[Any] = []
         for index in range(batch_size):
             if first[index]:
                 if self._current_route is not None:
@@ -121,6 +140,9 @@ class DetectingAgent:
                 {channel: float(values[channel][index]) for channel in CHANNELS},
                 self._steps[index],
             )
+            events.append(event)
+            if self._shadow_probabilities is not None:
+                self._shadow_probabilities[index] = event.change_probability
             if event.boundary:
                 self._regimes[index] += 1
             self._fill_event(detector_outputs, index, event)
@@ -129,6 +151,8 @@ class DetectingAgent:
                     adapter_outputs, index, values, self._steps[index]
                 )
             self._write_event(index, values, event)
+        if self._shadow is not None:
+            self._shadow.after_events(events)
         outputs.update(detector_outputs)
         if adapter_outputs is not None:
             if self._trainable_adapters:
@@ -156,10 +180,13 @@ class DetectingAgent:
                     if self._current_route is not None else None
                 ),
             }
-        return {
+        payload: dict[str, object] = {
             "base_agent": self._agent.save(),
             "shift_detector": detector_state,
         }
+        if self._shadow is not None:
+            payload["shadow_reference"] = self._shadow.state_dict()
+        return payload
 
     def load(self, data: Mapping[str, object], regex: str | None = None) -> None:
         if "shift_detector" not in data:
@@ -171,6 +198,12 @@ class DetectingAgent:
             raise ValueError("base_agent checkpoint is invalid")
         self._agent.load(base_agent, regex)
         self._clear_detectors()
+        if self._shadow is not None:
+            raw_shadow = data.get("shadow_reference")
+            if regex is None and isinstance(raw_shadow, Mapping):
+                self._shadow.load_state_dict(raw_shadow)
+            elif regex is None:
+                self._shadow.reset()
         if regex is None:
             state = data["shift_detector"]
             if not isinstance(state, Mapping):
@@ -289,6 +322,7 @@ class DetectingAgent:
         self._routers = []
         self._current_route = None
         self._pending_state = None
+        self._shadow_probabilities = None
 
     @staticmethod
     def _residual_batches(
