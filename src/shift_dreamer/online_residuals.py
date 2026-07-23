@@ -81,10 +81,19 @@ def observation_residual(
         target = jnp.asarray(observations[key])
         if _is_image_space(space):
             target = target.astype(jnp.float32) / 255
-        size = max(1, int(np.prod(space.shape)))
-        terms.append(
-            jnp.asarray(recon.loss(jax.lax.stop_gradient(target))) / size
-        )
+        prediction = getattr(recon, "pred", None)
+        if callable(prediction):
+            predicted = jnp.asarray(prediction(), dtype=jnp.float32)
+            error = jnp.square(predicted - target)
+            axes = tuple(range(1, error.ndim))
+            terms.append(
+                jnp.mean(error, axis=axes) if axes else error
+            )
+        else:
+            size = max(1, int(np.prod(space.shape)))
+            terms.append(
+                jnp.asarray(recon.loss(jax.lax.stop_gradient(target))) / size
+            )
     return jnp.mean(jnp.stack(terms, -1), -1).astype(jnp.float32)
 
 

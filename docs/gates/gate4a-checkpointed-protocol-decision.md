@@ -87,10 +87,12 @@ labels, shift-time warmup, or world-model updates:
 | gravity x1.5, step 2050, 4k steps | 0.536 | 0.575 | 0.496 | fail |
 | actuator gain x0.5, step 2050, 4k steps | 0.518 | 0.196 | 0.497 | fail |
 | mass x3, step 1050, 3k steps, stochastic MSE | 0.484 | 0.076 | 0.496 | fail |
+| mass x3, step 1050, 3k steps, prior decoder prediction MSE | 0.487 | 0.084 | 0.496 | fail |
 
 The physical mutation remains observable in the environment-level trajectory
 check, but the frozen DreamerV3 latent residuals are near-random or
-systematically lower after the shift. This is an identifiability failure of
+systematically lower after the shift. Replacing decoder NLL with prior decoder
+mean-squared prediction error also failed to improve separability. This is an identifiability failure of
 the current detector/world-model interface, not a CUSUM threshold failure.
 
 ## Gate decision

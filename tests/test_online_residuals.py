@@ -73,6 +73,20 @@ def test_dynamics_residual_is_mean_kl_per_stochastic_factor() -> None:
     np.testing.assert_allclose(result, np.array([2.0, 4.0], np.float32))
 
 
+def test_observation_residual_prefers_prediction_mse_when_available() -> None:
+    class PredictionOutput(FakeOutput):
+        def pred(self) -> np.ndarray:
+            return np.array([[1.0] * 4, [2.0] * 4], np.float32)
+
+    result = observation_residual(
+        {"vector": PredictionOutput(np.array([99.0, 99.0], np.float32))},
+        {"vector": np.zeros((2, 4), np.float32)},
+        {"vector": SimpleNamespace(shape=(4,), dtype=np.float32)},
+    )
+
+    np.testing.assert_allclose(result, np.array([1.0, 4.0], np.float32))
+
+
 def test_observation_residual_is_mean_nll_per_element() -> None:
     recons = {
         "vector": FakeOutput(np.array([8.0, 16.0], np.float32)),
