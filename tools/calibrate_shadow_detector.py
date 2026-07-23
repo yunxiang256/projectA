@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from tools.calibrate_detector import run_calibration
+try:
+    from tools.calibrate_detector import run_calibration
+except ModuleNotFoundError:
+    from calibrate_detector import run_calibration
 
 
 def main() -> int:
