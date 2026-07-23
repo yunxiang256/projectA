@@ -63,8 +63,10 @@ def test_slow_diagnostics_expose_causal_ewma() -> None:
     for step in range(5):
         detector.update(residuals(), step)
 
-    first = detector.update(residuals(observation=1.0), 5)
-    second = detector.update(residuals(observation=1.0), 6)
+    detector.update(residuals(), 5)
+    detector.update(residuals(), 6)
+    first = detector.update(residuals(observation=1.0), 7)
+    second = detector.update(residuals(observation=1.0), 8)
 
     alpha = 2.0 / 4.0
     expected_first = alpha * first.diagnostics["observation/z"]
@@ -97,6 +99,122 @@ def test_slow_mode_guards_fast_transient_during_post_warmup_dwell() -> None:
     guarded = detector.update(residuals(dynamics=10.0), 5)
 
     assert guarded.boundary is False
+
+
+def test_post_warmup_transient_rebaselines_without_boundary() -> None:
+    config = DetectorConfig(
+        warmup_steps=5,
+        threshold=1_000_000.0,
+        drift=0.5,
+        min_dwell=3,
+        cooldown=20,
+        persistence=1,
+        min_zscore=1.0,
+        two_sided=True,
+        slow_enabled=True,
+        slow_window=2,
+        slow_threshold=2.0,
+        slow_drift=0.0,
+        slow_min_zscore=1.0,
+        slow_persistence=1,
+    )
+    detector = MultiChannelCUSUM(config)
+    for step in range(5):
+        detector.update(residuals(dynamics=0.1 + 0.01 * (step % 2)), step)
+
+    events = [
+        detector.update(residuals(dynamics=0.2 + 0.01 * (step % 2)), step)
+        for step in range(5, 9)
+    ]
+
+    assert all(event.boundary is False for event in events)
+
+
+def test_slow_persistent_change_detects_after_guard_rebaseline() -> None:
+    config = DetectorConfig(
+        warmup_steps=5,
+        threshold=1_000_000.0,
+        drift=0.0,
+        min_dwell=3,
+        cooldown=20,
+        persistence=1,
+        min_zscore=1.0,
+        two_sided=True,
+        slow_enabled=True,
+        slow_window=2,
+        slow_threshold=2.0,
+        slow_drift=0.0,
+        slow_min_zscore=1.0,
+        slow_persistence=1,
+    )
+    detector = MultiChannelCUSUM(config)
+    for step in range(5):
+        detector.update(residuals(dynamics=0.1 + 0.01 * (step % 2)), step)
+
+    events = [
+        detector.update(residuals(dynamics=0.2 + 0.01 * (step % 2)), step)
+        for step in range(5, 8)
+    ]
+    events.extend(
+        detector.update(residuals(dynamics=0.3), step) for step in range(8, 13)
+    )
+
+    boundaries = [event.step for event in events if event.boundary]
+    assert len(boundaries) == 1
+    assert 8 <= boundaries[0] <= 12
+
+
+def test_slow_mode_freezes_reference_after_guard() -> None:
+    config = DetectorConfig(
+        warmup_steps=5,
+        threshold=100.0,
+        min_dwell=2,
+        cooldown=20,
+        slow_enabled=True,
+        slow_threshold=100.0,
+    )
+    detector = MultiChannelCUSUM(config)
+    for step in range(5):
+        detector.update(residuals(dynamics=0.1 + 0.01 * (step % 2)), step)
+    detector.update(residuals(), 5)
+    detector.update(residuals(), 6)
+    detector.update(residuals(), 7)
+    before = detector.state_dict()["channels"]
+
+    detector.update(residuals(), 8)
+    after = detector.state_dict()["channels"]
+
+    assert after == before
+
+
+def test_slow_mode_does_not_alarm_on_one_fast_spike() -> None:
+    config = DetectorConfig(
+        warmup_steps=5,
+        threshold=2.0,
+        drift=0.0,
+        min_dwell=2,
+        cooldown=20,
+        persistence=1,
+        min_zscore=1.0,
+        two_sided=True,
+        slow_enabled=True,
+        slow_window=4,
+        slow_threshold=1_000_000.0,
+        slow_drift=0.0,
+        slow_min_zscore=1.0,
+        slow_persistence=1,
+    )
+    detector = MultiChannelCUSUM(config)
+    for step in range(5):
+        detector.update(residuals(dynamics=0.1 + 0.01 * (step % 2)), step)
+    detector.update(residuals(), 5)
+    detector.update(residuals(), 6)
+    detector.update(residuals(), 7)
+    spike = detector.update(residuals(dynamics=10.0), 8)
+    recovery = detector.update(residuals(), 9)
+
+    assert spike.boundary is False
+    assert recovery.boundary is False
 
 
 def test_slow_positive_and_negative_accumulators_are_signed() -> None:
@@ -156,8 +274,9 @@ def test_fast_and_slow_paths_share_one_boundary() -> None:
     )
     detector = MultiChannelCUSUM(config)
     events = [detector.update(residuals(), step) for step in range(10)]
+    events.extend(detector.update(residuals(), step) for step in range(10, 12))
     events.extend(
-        detector.update(residuals(dynamics=4.0), step) for step in range(10, 100)
+        detector.update(residuals(dynamics=4.0), step) for step in range(12, 100)
     )
 
     boundaries = [event.step for event in events if event.boundary]

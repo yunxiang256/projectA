@@ -259,6 +259,21 @@ class MultiChannelCUSUM:
     def update(self, residuals: Mapping[str, float], step: int) -> DetectorEvent:
         self._validate_input(residuals, step)
         self._last_step = step
+        post_warmup_guard = self.config.slow_enabled and (
+            self.config.warmup_steps
+            <= step
+            < self.config.warmup_steps + self.config.min_dwell
+        )
+        if (
+            self.config.slow_enabled
+            and step == self.config.warmup_steps + self.config.min_dwell
+        ):
+            self._channels = {
+                channel: self._reference_from(self._rebaseline_values[channel])
+                for channel in CHANNELS
+            }
+            for values in self._rebaseline_values.values():
+                values.clear()
         signed_zscores = {
             channel: (residuals[channel] - self._channels[channel].mean)
             / self._channels[channel].scale
@@ -286,13 +301,22 @@ class MultiChannelCUSUM:
                 state = self._channels[channel]
                 positive = max(0.0, zscores[channel])
                 negative = max(0.0, -zscores[channel]) if self.config.two_sided else 0.0
-                state.cusum_pos = max(
-                    0.0, state.cusum_pos + positive - self.config.drift
-                )
-                state.cusum_neg = max(
-                    0.0, state.cusum_neg + negative - self.config.drift
-                )
-                if self.config.slow_enabled:
+                if post_warmup_guard:
+                    state.cusum_pos = 0.0
+                    state.cusum_neg = 0.0
+                    state.slow_ewma = 0.0
+                    state.slow_pos = 0.0
+                    state.slow_neg = 0.0
+                    state.slow_initialized = False
+                    self._rebaseline_values[channel].append(residuals[channel])
+                else:
+                    state.cusum_pos = max(
+                        0.0, state.cusum_pos + positive - self.config.drift
+                    )
+                    state.cusum_neg = max(
+                        0.0, state.cusum_neg + negative - self.config.drift
+                    )
+                if self.config.slow_enabled and not post_warmup_guard:
                     previous = state.slow_ewma if state.slow_initialized else 0.0
                     slow_z = alpha * zscores[channel] + (1.0 - alpha) * previous
                     state.slow_ewma = slow_z
@@ -312,7 +336,12 @@ class MultiChannelCUSUM:
                     and max(state.slow_pos, state.slow_neg)
                     >= self.config.slow_threshold
                 )
-                if not fast_high and not slow_high:
+                if (
+                    not post_warmup_guard
+                    and not self.config.slow_enabled
+                    and not fast_high
+                    and not slow_high
+                ):
                     state.update_reference(residuals[channel])
         else:
             self._alarm_streak = 0
@@ -362,12 +391,8 @@ class MultiChannelCUSUM:
         }
         fast_max = max(fast_scores.values())
         slow_max = max(slow_scores.values()) if self.config.slow_enabled else -1.0
-        slow_guard_active = self.config.slow_enabled and (
-            step < self.config.warmup_steps + self.config.min_dwell
-        )
-        use_slow = self.config.slow_enabled and (
-            slow_guard_active or slow_max > fast_max
-        )
+        slow_guard_active = post_warmup_guard
+        use_slow = self.config.slow_enabled
         max_score = slow_max if use_slow else fast_max
         alarm_threshold = (
             self.config.slow_threshold if use_slow else self.config.threshold
@@ -389,6 +414,7 @@ class MultiChannelCUSUM:
         )
         can_alarm = (
             self._armed
+            and not slow_guard_active
             and step >= self.config.warmup_steps
             and step - self._last_boundary >= self.config.min_dwell
         )
