@@ -66,3 +66,39 @@ a longer stationary pretraining sweep plus a physics-observability check across
 shift factors/scales. Threshold tuning must remain frozen until that evidence
 is available; no oracle labels or shift-time warmup may be used to manufacture
 a pass.
+
+## Follow-up residual audit
+
+The first diagnostic used posterior-conditioned reconstruction residuals. The
+implementation already emitted prior-conditioned residuals for the shadow
+reference, so the main detector was changed to prefer those channels while
+retaining a posterior fallback for legacy custom agents. The prior dynamics
+channel was also corrected to compare the current posterior RSSM stochastic
+state against the action-conditioned prior prediction; it now uses stochastic
+feature MSE rather than duplicating posterior KL.
+
+The following checkpointed, intra-episode evaluations were run without oracle
+labels, shift-time warmup, or world-model updates:
+
+| Evaluation | Dynamics AUROC | Observation AUROC | Reward AUROC | Result |
+| --- | ---: | ---: | ---: | --- |
+| mass x3, step 7050, 10k steps, prior residual | 0.362 | 0.201 | 0.518 | fail |
+| friction x3, step 2050, 4k steps | 0.551 | 0.541 | 0.497 | fail |
+| gravity x1.5, step 2050, 4k steps | 0.536 | 0.575 | 0.496 | fail |
+| actuator gain x0.5, step 2050, 4k steps | 0.518 | 0.196 | 0.497 | fail |
+| mass x3, step 1050, 3k steps, stochastic MSE | 0.484 | 0.076 | 0.496 | fail |
+
+The physical mutation remains observable in the environment-level trajectory
+check, but the frozen DreamerV3 latent residuals are near-random or
+systematically lower after the shift. This is an identifiability failure of
+the current detector/world-model interface, not a CUSUM threshold failure.
+
+## Gate decision
+
+Gate 4A remains **BLOCKED**. Do not launch the 220--320-run paper matrix. The
+next research branch must introduce and validate a shift-sensitive transition
+representation or an explicitly observable benchmark signal, with a negative
+stationary control and a held-out factor. Any detector change must first pass
+the independent AUROC/false-alarm/delay gate before router, replay, adapter,
+or uncertainty experiments are expanded.
+

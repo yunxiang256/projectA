@@ -12,6 +12,7 @@ from shift_dreamer.online_residuals import (
     feature_tensor,
     make_residual_agent_class,
     observation_residual,
+    prior_dynamics_residual,
     prior_feature,
     prior_reward_residual,
     reward_residual,
@@ -145,6 +146,34 @@ class FakePriorDynamics:
             "logit": np.zeros((2, 4, 5), np.float32),
         }
         return carry, (feat, action)
+
+
+def test_prior_dynamics_residual_compares_posterior_to_prior_feature() -> None:
+    class ComparisonDynamics:
+        stoch = 2
+
+        def _dist(self, logits: np.ndarray) -> FakeDistribution:
+            class DifferenceDistribution(FakeDistribution):
+                def kl(self, other: FakeDistribution) -> np.ndarray:
+                    return self.values - other.values
+
+            return DifferenceDistribution(logits)
+
+    result = prior_dynamics_residual(
+        ComparisonDynamics(),
+        {
+            "deter": np.zeros((2, 2), np.float32),
+            "stoch": np.array([[[4.0, 8.0]], [[2.0, 6.0]]], np.float32),
+            "logit": np.array([4.0, 8.0], np.float32),
+        },
+        {
+            "deter": np.zeros((2, 2), np.float32),
+            "stoch": np.array([[[1.0, 2.0]], [[1.0, 2.0]]], np.float32),
+            "logit": np.array([1.0, 2.0], np.float32),
+        },
+    )
+
+    np.testing.assert_allclose(result, np.array([22.5, 8.5], np.float32))
 
 
 def test_prior_feature_uses_previous_carry_and_action() -> None:

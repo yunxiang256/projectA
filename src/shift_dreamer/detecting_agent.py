@@ -12,7 +12,7 @@ import jax
 import numpy as np
 
 from shift_dreamer.detector import CHANNELS, DetectorConfig, MultiChannelCUSUM
-from shift_dreamer.online_residuals import RESIDUAL_KEYS
+from shift_dreamer.online_residuals import PRIOR_RESIDUAL_KEYS, RESIDUAL_KEYS
 from shift_dreamer.router import (
     RouteDecision,
     RouterConfig,
@@ -328,8 +328,13 @@ class DetectingAgent:
     def _residual_batches(
         outputs: Mapping[str, Any], batch_size: int
     ) -> dict[str, np.ndarray]:
+        keys = (
+            PRIOR_RESIDUAL_KEYS
+            if all(key in outputs for key in PRIOR_RESIDUAL_KEYS)
+            else RESIDUAL_KEYS
+        )
         values = {}
-        for key in RESIDUAL_KEYS:
+        for key in keys:
             if key not in outputs:
                 raise ValueError(f"missing residual output: {key}")
             value = np.asarray(outputs[key], dtype=np.float32)
@@ -337,7 +342,7 @@ class DetectingAgent:
                 raise ValueError("residual batches must be scalar per environment")
             if not np.isfinite(value).all():
                 raise ValueError(f"non-finite residual output: {key}")
-            channel = key.split("/", 1)[1]
+            channel = key.split("/", 1)[1].removeprefix("prior_")
             values[channel] = value
         return values
 

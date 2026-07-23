@@ -6,7 +6,7 @@ import pytest
 
 from shift_dreamer.detecting_agent import DetectingAgent
 from shift_dreamer.detector import DetectorConfig
-from shift_dreamer.online_residuals import RESIDUAL_KEYS
+from shift_dreamer.online_residuals import PRIOR_RESIDUAL_KEYS, RESIDUAL_KEYS
 from shift_dreamer.router import RouterConfig
 
 
@@ -52,6 +52,23 @@ def config() -> DetectorConfig:
         min_zscore=0.0,
         persistence=1,
     )
+
+
+def test_facade_uses_prior_prediction_residuals_for_detection() -> None:
+    outputs = {
+        key: np.full(2, 1.0, np.float32) for key in RESIDUAL_KEYS
+    }
+    outputs.update(
+        {
+            key: np.full(2, 7.0, np.float32)
+            for key in PRIOR_RESIDUAL_KEYS
+        }
+    )
+
+    values = DetectingAgent._residual_batches(outputs, batch_size=2)
+
+    for channel in ("dynamics", "observation", "reward"):
+        np.testing.assert_allclose(values[channel], 7.0)
 
 
 def router_config() -> RouterConfig:

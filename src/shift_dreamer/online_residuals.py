@@ -108,9 +108,15 @@ def prior_feature(dyn: Any, carry: Any, action: Any) -> Mapping[str, Any]:
     return feature
 
 
-def prior_dynamics_residual(dyn: Any, posterior_feat: Mapping[str, Any]) -> Any:
-    """Use the posterior-to-prior transition surprise for the prior channel."""
-    return dynamics_residual(dyn, posterior_feat)
+def prior_dynamics_residual(
+    dyn: Any, posterior_feat: Mapping[str, Any], prior_feat: Mapping[str, Any]
+) -> Any:
+    """Measure posterior-vs-predicted prior transition surprise."""
+    del dyn
+    posterior = jnp.asarray(posterior_feat["stoch"], dtype=jnp.float32)
+    prior = jnp.asarray(prior_feat["stoch"], dtype=jnp.float32)
+    axes = tuple(range(1, posterior.ndim))
+    return jnp.mean(jnp.square(posterior - prior), axis=axes)
 
 
 def prior_observation_residual(
@@ -178,6 +184,7 @@ def make_residual_agent_class(
                 dyn_carry, dyn_entry, feat = self.dyn.observe(
                     dyn_carry, tokens, prevact, reset, route=route, **kw
                 )
+            prior_feat = prior_feature(self.dyn, prior_dyn_carry, prevact)
             dec_carry, dec_entry, recons = self.dec(
                 dec_carry, feat, reset, **kw
             )
@@ -192,14 +199,13 @@ def make_residual_agent_class(
             }
             policy = self.pol(feature_tensor(feat), bdims=1)
             act = _sample(policy)
-            prior_feat = prior_feature(self.dyn, prior_dyn_carry, prevact)
             _, _, prior_recons = self.dec(
                 dec_carry, prior_feat, reset, **kw
             )
             residuals.update(
                 {
                     "residual/prior_dynamics": prior_dynamics_residual(
-                        self.dyn, feat
+                        self.dyn, feat, prior_feat
                     ),
                     "residual/prior_observation": prior_observation_residual(
                         prior_recons, obs, self.obs_space
