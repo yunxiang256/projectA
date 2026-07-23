@@ -16,6 +16,11 @@ RESIDUAL_KEYS = (
     "residual/observation",
     "residual/reward",
 )
+PRIOR_RESIDUAL_KEYS = (
+    "residual/prior_dynamics",
+    "residual/prior_observation",
+    "residual/prior_reward",
+)
 
 DETECTOR_SPACE_SPECS = {
     "detector/step": elements.Space(np.int64),
@@ -89,6 +94,39 @@ def reward_residual(reward_head: Any, features: Any, reward: Any) -> Any:
     return jnp.asarray(value, dtype=jnp.float32)
 
 
+def prior_feature(dyn: Any, carry: Any, action: Any) -> Mapping[str, Any]:
+    """Predict one transition from the previous RSSM carry and action."""
+    result = dyn.imagine(carry, action, 1, False, single=True)
+    if not isinstance(result, tuple) or len(result) != 2:
+        raise ValueError("RSSM imagine must return carry and feature/action pair")
+    _, feature_action = result
+    if not isinstance(feature_action, tuple) or len(feature_action) != 2:
+        raise ValueError("RSSM imagine feature contract is invalid")
+    feature, _ = feature_action
+    if not isinstance(feature, Mapping):
+        raise ValueError("RSSM imagine feature must be a mapping")
+    return feature
+
+
+def prior_dynamics_residual(dyn: Any, posterior_feat: Mapping[str, Any]) -> Any:
+    """Use the posterior-to-prior transition surprise for the prior channel."""
+    return dynamics_residual(dyn, posterior_feat)
+
+
+def prior_observation_residual(
+    recons: Mapping[str, Any],
+    observations: Mapping[str, Any],
+    obs_space: Mapping[str, Any],
+) -> Any:
+    """Compute prior-feature observation NLL with the standard normalization."""
+    return observation_residual(recons, observations, obs_space)
+
+
+def prior_reward_residual(reward_head: Any, features: Any, reward: Any) -> Any:
+    """Compute prior-feature reward prediction NLL."""
+    return reward_residual(reward_head, features, reward)
+
+
 def _sample(distribution: Any) -> Any:
     return jax.tree.map(lambda value: value.sample(nj.seed()), distribution)
 
@@ -107,7 +145,7 @@ def make_residual_agent_class(
             spaces.update(
                 {
                     key: elements.Space(np.float32)
-                    for key in RESIDUAL_KEYS
+                    for key in (*RESIDUAL_KEYS, *PRIOR_RESIDUAL_KEYS)
                 }
             )
             spaces.update(DETECTOR_SPACE_SPECS)
@@ -127,6 +165,7 @@ def make_residual_agent_class(
             enc_carry, dyn_carry, dec_carry, prevact = carry
             reset = obs["is_first"]
             kw = dict(training=False, single=True)
+            prior_dyn_carry = dyn_carry
             enc_carry, enc_entry, tokens = self.enc(
                 enc_carry, obs, reset, **kw
             )
@@ -153,6 +192,23 @@ def make_residual_agent_class(
             }
             policy = self.pol(feature_tensor(feat), bdims=1)
             act = _sample(policy)
+            prior_feat = prior_feature(self.dyn, prior_dyn_carry, prevact)
+            _, _, prior_recons = self.dec(
+                dec_carry, prior_feat, reset, **kw
+            )
+            residuals.update(
+                {
+                    "residual/prior_dynamics": prior_dynamics_residual(
+                        self.dyn, feat
+                    ),
+                    "residual/prior_observation": prior_observation_residual(
+                        prior_recons, obs, self.obs_space
+                    ),
+                    "residual/prior_reward": prior_reward_residual(
+                        self.rew, feature_tensor(prior_feat), obs["reward"]
+                    ),
+                }
+            )
             finite = elements.tree.flatdict(
                 jax.tree.map(
                     lambda value: jnp.isfinite(value).all(

@@ -6,11 +6,14 @@ import pytest
 from shift_dreamer.online_residuals import (
     ADAPTER_SPACE_SPECS,
     DETECTOR_SPACE_SPECS,
+    PRIOR_RESIDUAL_KEYS,
     RESIDUAL_KEYS,
     dynamics_residual,
     feature_tensor,
     make_residual_agent_class,
     observation_residual,
+    prior_feature,
+    prior_reward_residual,
     reward_residual,
 )
 
@@ -125,3 +128,44 @@ def test_residual_agent_adds_adapter_spaces_only_when_enabled() -> None:
 def test_observation_residual_rejects_empty_reconstruction() -> None:
     with pytest.raises(ValueError, match="reconstruction outputs"):
         observation_residual({}, observations(), {})
+
+
+class FakePriorDynamics:
+    def __init__(self) -> None:
+        self.calls: list[tuple[object, object, int, object, bool]] = []
+
+    def imagine(
+        self, carry: object, action: object, length: int, training: object,
+        single: bool = False,
+    ) -> tuple[object, tuple[dict[str, np.ndarray], object]]:
+        self.calls.append((carry, action, length, training, single))
+        feat = {
+            "deter": np.zeros((2, 3), np.float32),
+            "stoch": np.zeros((2, 4, 5), np.float32),
+            "logit": np.zeros((2, 4, 5), np.float32),
+        }
+        return carry, (feat, action)
+
+
+def test_prior_feature_uses_previous_carry_and_action() -> None:
+    dyn = FakePriorDynamics()
+    carry = {"deter": np.ones((2, 3), np.float32)}
+    action = {"move": np.ones((2, 1), np.float32)}
+
+    result = prior_feature(dyn, carry, action)
+
+    assert result["deter"].shape == (2, 3)
+    assert dyn.calls == [(carry, action, 1, False, True)]
+
+
+def test_prior_residual_agent_exposes_prior_prediction_keys() -> None:
+    residual_agent = make_residual_agent_class(BaseAgent)
+    instance = object.__new__(residual_agent)
+
+    assert set(PRIOR_RESIDUAL_KEYS).issubset(instance.ext_space)
+
+
+def test_prior_reward_residual_uses_prior_feature() -> None:
+    result = prior_reward_residual(FakeRewardHead(), object(), np.zeros((2,)))
+
+    np.testing.assert_allclose(result, np.array([3.0, 5.0], np.float32))
