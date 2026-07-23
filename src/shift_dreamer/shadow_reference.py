@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, cast
 
 import jax
 import numpy as np
@@ -66,10 +66,10 @@ class ShadowReference:
             state = self._pending_state
             self._params = state.get("shadow_params")
             self._carry = state.get("carry")
-            self._sync_step = int(state["sync_step"])
-            self._shadow_counter = int(state["shadow_counter"])
+            self._sync_step = cast(int, state["sync_step"])
+            self._shadow_counter = cast(int, state["shadow_counter"])
             self._frozen = bool(state["frozen"])
-            self._stable_steps = int(state["stable_steps"])
+            self._stable_steps = cast(int, state["stable_steps"])
             self._pending_state = None
         if self._params is None:
             params = getattr(self.agent, "policy_params", None)
@@ -202,10 +202,10 @@ class ShadowReference:
         else:
             self._params = state["shadow_params"]
             self._carry = state["carry"]
-            self._sync_step = int(state["sync_step"])
-            self._shadow_counter = int(state["shadow_counter"])
+            self._sync_step = cast(int, state["sync_step"])
+            self._shadow_counter = cast(int, state["shadow_counter"])
             self._frozen = bool(state["frozen"])
-            self._stable_steps = int(state["stable_steps"])
+            self._stable_steps = cast(int, state["stable_steps"])
 
     @staticmethod
     def _clone_tree(value: Any) -> Any:
