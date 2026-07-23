@@ -16,9 +16,7 @@ def residuals(value: float = 0.1, **updates: float) -> dict[str, float]:
 def trace(detector: MultiChannelCUSUM) -> list[object]:
     events = [detector.update(residuals(), step) for step in range(20)]
     events.extend(
-        detector.update(
-            residuals(observation=0.1 + 0.02 * (step - 20)), step
-        )
+        detector.update(residuals(observation=0.1 + 0.02 * (step - 20)), step)
         for step in range(20, 180)
     )
     return events
@@ -70,7 +68,9 @@ def test_slow_diagnostics_expose_causal_ewma() -> None:
 
     alpha = 2.0 / 4.0
     expected_first = alpha * first.diagnostics["observation/z"]
-    expected_second = alpha * second.diagnostics["observation/z"] + (1 - alpha) * expected_first
+    expected_second = (
+        alpha * second.diagnostics["observation/z"] + (1 - alpha) * expected_first
+    )
     assert first.diagnostics["slow/observation/z"] == pytest.approx(expected_first)
     assert second.diagnostics["slow/observation/z"] == pytest.approx(expected_second)
     assert "slow/observation/cusum_pos" in first.diagnostics
@@ -107,8 +107,12 @@ def test_slow_positive_and_negative_accumulators_are_signed() -> None:
 
     assert max(event.diagnostics["slow/dynamics/cusum_pos"] for event in pos_events) > 0
     assert max(event.diagnostics["slow/dynamics/cusum_neg"] for event in neg_events) > 0
-    assert all(event.diagnostics["slow/dynamics/cusum_neg"] == 0 for event in pos_events)
-    assert all(event.diagnostics["slow/dynamics/cusum_pos"] == 0 for event in neg_events)
+    assert all(
+        event.diagnostics["slow/dynamics/cusum_neg"] == 0 for event in pos_events
+    )
+    assert all(
+        event.diagnostics["slow/dynamics/cusum_pos"] == 0 for event in neg_events
+    )
 
 
 def test_fast_and_slow_paths_share_one_boundary() -> None:
@@ -130,8 +134,7 @@ def test_fast_and_slow_paths_share_one_boundary() -> None:
     detector = MultiChannelCUSUM(config)
     events = [detector.update(residuals(), step) for step in range(10)]
     events.extend(
-        detector.update(residuals(dynamics=4.0), step)
-        for step in range(10, 100)
+        detector.update(residuals(dynamics=4.0), step) for step in range(10, 100)
     )
 
     boundaries = [event.step for event in events if event.boundary]
