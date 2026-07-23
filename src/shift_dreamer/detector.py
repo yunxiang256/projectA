@@ -362,7 +362,12 @@ class MultiChannelCUSUM:
         }
         fast_max = max(fast_scores.values())
         slow_max = max(slow_scores.values()) if self.config.slow_enabled else -1.0
-        use_slow = self.config.slow_enabled and slow_max > fast_max
+        slow_guard_active = self.config.slow_enabled and (
+            step < self.config.warmup_steps + self.config.min_dwell
+        )
+        use_slow = self.config.slow_enabled and (
+            slow_guard_active or slow_max > fast_max
+        )
         max_score = slow_max if use_slow else fast_max
         alarm_threshold = (
             self.config.slow_threshold if use_slow else self.config.threshold

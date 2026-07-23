@@ -1,0 +1,277 @@
+{
+  "auc_horizon": 1000,
+  "calibration": [
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_cartpole_swingup__s0__4be42b0d78c4/detector/events.jsonl",
+      "name": "calibration-dmc_cartpole_swingup-abrupt-s0",
+      "schedule": "abrupt",
+      "seed": 0,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_cartpole_swingup"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_cartpole_swingup__s0__a988a1869e57/detector/events.jsonl",
+      "name": "calibration-dmc_cartpole_swingup-gradual-s0",
+      "schedule": "gradual",
+      "seed": 0,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_cartpole_swingup"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_cartpole_swingup__s1__2654d02d82f7/detector/events.jsonl",
+      "name": "calibration-dmc_cartpole_swingup-abrupt-s1",
+      "schedule": "abrupt",
+      "seed": 1,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_cartpole_swingup"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_cartpole_swingup__s1__35bf417063ea/detector/events.jsonl",
+      "name": "calibration-dmc_cartpole_swingup-gradual-s1",
+      "schedule": "gradual",
+      "seed": 1,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_cartpole_swingup"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_cheetah_run__s0__3318eb2f948e/detector/events.jsonl",
+      "name": "calibration-dmc_cheetah_run-gradual-s0",
+      "schedule": "gradual",
+      "seed": 0,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_cheetah_run"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_cheetah_run__s0__dd0a6205710e/detector/events.jsonl",
+      "name": "calibration-dmc_cheetah_run-abrupt-s0",
+      "schedule": "abrupt",
+      "seed": 0,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_cheetah_run"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_cheetah_run__s1__a20bf89b897c/detector/events.jsonl",
+      "name": "calibration-dmc_cheetah_run-abrupt-s1",
+      "schedule": "abrupt",
+      "seed": 1,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_cheetah_run"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_cheetah_run__s1__d98b12bccb6d/detector/events.jsonl",
+      "name": "calibration-dmc_cheetah_run-gradual-s1",
+      "schedule": "gradual",
+      "seed": 1,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_cheetah_run"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_walker_walk__s0__784cfc777e7f/detector/events.jsonl",
+      "name": "calibration-dmc_walker_walk-gradual-s0",
+      "schedule": "gradual",
+      "seed": 0,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_walker_walk"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_walker_walk__s0__85206e0df169/detector/events.jsonl",
+      "name": "calibration-dmc_walker_walk-abrupt-s0",
+      "schedule": "abrupt",
+      "seed": 0,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_walker_walk"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_walker_walk__s1__b5d3cec3c786/detector/events.jsonl",
+      "name": "calibration-dmc_walker_walk-gradual-s1",
+      "schedule": "gradual",
+      "seed": 1,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_walker_walk"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/calibration/dreamerv3-shadow-detector__dmc_walker_walk__s1__fb0d0fecae78/detector/events.jsonl",
+      "name": "calibration-dmc_walker_walk-abrupt-s1",
+      "schedule": "abrupt",
+      "seed": 1,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_walker_walk"
+    }
+  ],
+  "grid": {
+    "cooldown": [
+      5000
+    ],
+    "drift": [
+      0.5
+    ],
+    "hysteresis": [
+      0.5
+    ],
+    "min_dwell": [
+      1000
+    ],
+    "min_zscore": [
+      1.0
+    ],
+    "persistence": [
+      1
+    ],
+    "slow_drift": [
+      0.1,
+      0.5
+    ],
+    "slow_enabled": [
+      true
+    ],
+    "slow_min_zscore": [
+      0.5,
+      1.0
+    ],
+    "slow_persistence": [
+      1
+    ],
+    "slow_threshold": [
+      16.0,
+      32.0
+    ],
+    "slow_window": [
+      32,
+      64,
+      128
+    ],
+    "threshold": [
+      8.0
+    ],
+    "two_sided": [
+      true
+    ],
+    "warmup_steps": [
+      5000
+    ]
+  },
+  "top_k": 5,
+  "validation": [
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_cartpole_swingup__s2__9ca75a5c1a7b/detector/events.jsonl",
+      "name": "validation-dmc_cartpole_swingup-gradual-s2",
+      "schedule": "gradual",
+      "seed": 2,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_cartpole_swingup"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_cartpole_swingup__s2__b331f598ef53/detector/events.jsonl",
+      "name": "validation-dmc_cartpole_swingup-abrupt-s2",
+      "schedule": "abrupt",
+      "seed": 2,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_cartpole_swingup"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_cartpole_swingup__s3__65b72c9d4c03/detector/events.jsonl",
+      "name": "validation-dmc_cartpole_swingup-abrupt-s3",
+      "schedule": "abrupt",
+      "seed": 3,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_cartpole_swingup"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_cartpole_swingup__s3__bd69fc275800/detector/events.jsonl",
+      "name": "validation-dmc_cartpole_swingup-gradual-s3",
+      "schedule": "gradual",
+      "seed": 3,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_cartpole_swingup"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_cheetah_run__s2__3c5baa9f3dd5/detector/events.jsonl",
+      "name": "validation-dmc_cheetah_run-gradual-s2",
+      "schedule": "gradual",
+      "seed": 2,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_cheetah_run"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_cheetah_run__s2__a637d72405c1/detector/events.jsonl",
+      "name": "validation-dmc_cheetah_run-abrupt-s2",
+      "schedule": "abrupt",
+      "seed": 2,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_cheetah_run"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_cheetah_run__s3__81fbe2f1e8c4/detector/events.jsonl",
+      "name": "validation-dmc_cheetah_run-gradual-s3",
+      "schedule": "gradual",
+      "seed": 3,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_cheetah_run"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_cheetah_run__s3__d94eb1f92f69/detector/events.jsonl",
+      "name": "validation-dmc_cheetah_run-abrupt-s3",
+      "schedule": "abrupt",
+      "seed": 3,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_cheetah_run"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_walker_walk__s2__89e9a03eca81/detector/events.jsonl",
+      "name": "validation-dmc_walker_walk-gradual-s2",
+      "schedule": "gradual",
+      "seed": 2,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_walker_walk"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_walker_walk__s2__e14697f674cc/detector/events.jsonl",
+      "name": "validation-dmc_walker_walk-abrupt-s2",
+      "schedule": "abrupt",
+      "seed": 2,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_walker_walk"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_walker_walk__s3__45c0dd1d736f/detector/events.jsonl",
+      "name": "validation-dmc_walker_walk-gradual-s3",
+      "schedule": "gradual",
+      "seed": 3,
+      "shift_step": 6000,
+      "slow_enabled": true,
+      "task": "dmc_walker_walk"
+    },
+    {
+      "events": "outputs/multitimescale-pilot-v1/validation/dreamerv3-shadow-detector__dmc_walker_walk__s3__564254137a52/detector/events.jsonl",
+      "name": "validation-dmc_walker_walk-abrupt-s3",
+      "schedule": "abrupt",
+      "seed": 3,
+      "shift_step": 7000,
+      "slow_enabled": true,
+      "task": "dmc_walker_walk"
+    }
+  ],
+  "version": 1
+}

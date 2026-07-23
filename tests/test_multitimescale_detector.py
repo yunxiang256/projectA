@@ -76,16 +76,39 @@ def test_slow_diagnostics_expose_causal_ewma() -> None:
     assert "slow/observation/cusum_pos" in first.diagnostics
 
 
+def test_slow_mode_guards_fast_transient_during_post_warmup_dwell() -> None:
+    config = DetectorConfig(
+        warmup_steps=5,
+        threshold=100.0,
+        persistence=1,
+        min_dwell=3,
+        cooldown=20,
+        slow_enabled=True,
+        slow_window=2,
+        slow_threshold=1_000_000.0,
+        slow_drift=0.0,
+        slow_min_zscore=0.0,
+        slow_persistence=1,
+    )
+    detector = MultiChannelCUSUM(config)
+    for step in range(5):
+        detector.update(residuals(), step)
+
+    guarded = detector.update(residuals(dynamics=10.0), 5)
+
+    assert guarded.boundary is False
+
+
 def test_slow_positive_and_negative_accumulators_are_signed() -> None:
     config = DetectorConfig(
         warmup_steps=5,
-        threshold=3.0,
+        threshold=100.0,
         drift=0.5,
         min_dwell=2,
         cooldown=20,
         slow_enabled=True,
         slow_window=2,
-        slow_threshold=3.0,
+        slow_threshold=100.0,
         slow_drift=0.05,
         slow_min_zscore=0.1,
         slow_persistence=1,
