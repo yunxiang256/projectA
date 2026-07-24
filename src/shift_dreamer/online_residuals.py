@@ -30,6 +30,14 @@ LATENT_OUTPUT_KEYS = (
 LATENT_SCALAR_OUTPUT_KEYS = (
     "latent/reward_error",
 )
+DISTRIBUTIONAL_LATENT_OUTPUT_KEYS = (
+    "latent/posterior_deter",
+    "latent/action",
+    "latent/prior_deter_next",
+    "latent/posterior_deter_next",
+    "latent/prior_logits_next",
+    "latent/posterior_logits_next",
+)
 
 DETECTOR_SPACE_SPECS = {
     "detector/step": elements.Space(np.int64),
@@ -156,6 +164,7 @@ def make_residual_agent_class(
     include_adapter_spaces: bool = False,
     adapter_capacity: int = 8,
     latent_enabled: bool = False,
+    distributional_latent_enabled: bool = False,
 ) -> type[Any]:
     """Create a DreamerV3 Agent subclass that emits online residual extras."""
 
@@ -187,6 +196,36 @@ def make_residual_agent_class(
                         "latent/prior_next": elements.Space(np.float32, latent_dim),
                         "latent/posterior_next": elements.Space(np.float32, latent_dim),
                         "latent/reward_error": elements.Space(np.float32),
+                    }
+                )
+            if distributional_latent_enabled:
+                dyn_config = self.config.dyn[self.config.dyn.typ]
+                deter_dim = int(dyn_config["deter"])
+                stoch_dim = int(dyn_config["stoch"])
+                classes = int(dyn_config["classes"])
+                action_dim = sum(
+                    int(np.prod(space.shape))
+                    for key, space in self.act_space.items()
+                    if key != "reset"
+                )
+                spaces.update(
+                    {
+                        "latent/posterior_deter": elements.Space(
+                            np.float32, (deter_dim,)
+                        ),
+                        "latent/action": elements.Space(np.float32, (action_dim,)),
+                        "latent/prior_deter_next": elements.Space(
+                            np.float32, (deter_dim,)
+                        ),
+                        "latent/posterior_deter_next": elements.Space(
+                            np.float32, (deter_dim,)
+                        ),
+                        "latent/prior_logits_next": elements.Space(
+                            np.float32, (stoch_dim, classes)
+                        ),
+                        "latent/posterior_logits_next": elements.Space(
+                            np.float32, (stoch_dim, classes)
+                        ),
                     }
                 )
             if include_adapter_spaces:
@@ -259,6 +298,28 @@ def make_residual_agent_class(
                     "latent/posterior_next": feature_tensor(feat),
                     "latent/reward_error": residuals["residual/prior_reward"],
                 }
+            if distributional_latent_enabled:
+                action_parts = [
+                    jnp.asarray(prevact[key]).reshape(
+                        (jnp.asarray(prevact[key]).shape[0], -1)
+                    )
+                    for key in sorted(prevact)
+                    if key != "reset"
+                ]
+                prior_logits = jnp.asarray(prior_feat["logit"])
+                posterior_logits = jnp.asarray(feat["logit"])
+                latent_outputs.update(
+                    {
+                        "latent/posterior_deter": jnp.asarray(
+                            prior_dyn_carry["deter"]
+                        ),
+                        "latent/action": jnp.concatenate(action_parts, -1),
+                        "latent/prior_deter_next": jnp.asarray(prior_feat["deter"]),
+                        "latent/posterior_deter_next": jnp.asarray(feat["deter"]),
+                        "latent/prior_logits_next": prior_logits,
+                        "latent/posterior_logits_next": posterior_logits,
+                    }
+                )
             finite = elements.tree.flatdict(
                 jax.tree.map(
                     lambda value: jnp.isfinite(value).all(range(1, value.ndim)),

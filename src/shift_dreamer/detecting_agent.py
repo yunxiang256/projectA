@@ -12,11 +12,16 @@ import jax
 import numpy as np
 
 from shift_dreamer.detector import CHANNELS, DetectorConfig, MultiChannelCUSUM
+from shift_dreamer.distributional_latent import (
+    DistributionalLatentRecord,
+    DistributionalLatentWriter,
+)
 from shift_dreamer.latent_transition import (
     LatentTransitionRecord,
     LatentTransitionWriter,
 )
 from shift_dreamer.online_residuals import (
+    DISTRIBUTIONAL_LATENT_OUTPUT_KEYS,
     LATENT_OUTPUT_KEYS,
     LATENT_SCALAR_OUTPUT_KEYS,
     PRIOR_RESIDUAL_KEYS,
@@ -52,6 +57,7 @@ class DetectingAgent:
         trainable_adapters: bool = False,
         shadow_config: ShadowConfig | None = None,
         latent_artifact_dir: Path | None = None,
+        distributional_latent_artifact_dir: Path | None = None,
     ) -> None:
         self._agent = agent
         self.config = config
@@ -79,6 +85,14 @@ class DetectingAgent:
             Path(latent_artifact_dir) if latent_artifact_dir is not None else None
         )
         self._latent_writers: list[LatentTransitionWriter] = []
+        self._distributional_latent_artifact_dir = (
+            Path(distributional_latent_artifact_dir)
+            if distributional_latent_artifact_dir is not None
+            else None
+        )
+        self._distributional_latent_writers: list[
+            DistributionalLatentWriter
+        ] = []
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._agent, name)
@@ -92,6 +106,17 @@ class DetectingAgent:
             self._latent_writers = [
                 LatentTransitionWriter(
                     self._latent_artifact_dir / f"env000-instance{index:03d}.jsonl",
+                    overwrite=True,
+                )
+                for index in range(batch_size)
+            ]
+        if self._distributional_latent_artifact_dir is not None:
+            for writer in self._distributional_latent_writers:
+                writer.close()
+            self._distributional_latent_writers = [
+                DistributionalLatentWriter(
+                    self._distributional_latent_artifact_dir
+                    / f"env000-instance{index:03d}.jsonl",
                     overwrite=True,
                 )
                 for index in range(batch_size)
@@ -147,6 +172,11 @@ class DetectingAgent:
             if self._latent_artifact_dir is not None
             else None
         )
+        distributional_values = (
+            self._distributional_latent_batches(upstream_outs, batch_size)
+            if self._distributional_latent_artifact_dir is not None
+            else None
+        )
         detector_outputs = self._empty_outputs(batch_size)
         adapter_outputs = (
             self._empty_adapter_outputs(batch_size)
@@ -184,6 +214,46 @@ class DetectingAgent:
                             for value in latent_values["latent/posterior_next"][index]
                         ),
                         reward_error=float(latent_values["latent/reward_error"][index]),
+                    )
+                )
+            if distributional_values is not None:
+                self._distributional_latent_writers[index].write(
+                    DistributionalLatentRecord(
+                        step=self._steps[index],
+                        posterior_deter=tuple(
+                            float(value)
+                            for value in distributional_values[
+                                "latent/posterior_deter"
+                            ][index]
+                        ),
+                        action=tuple(
+                            float(value)
+                            for value in distributional_values["latent/action"][index]
+                        ),
+                        prior_deter_next=tuple(
+                            float(value)
+                            for value in distributional_values[
+                                "latent/prior_deter_next"
+                            ][index]
+                        ),
+                        posterior_deter_next=tuple(
+                            float(value)
+                            for value in distributional_values[
+                                "latent/posterior_deter_next"
+                            ][index]
+                        ),
+                        prior_logits_next=tuple(
+                            tuple(float(value) for value in row)
+                            for row in distributional_values[
+                                "latent/prior_logits_next"
+                            ][index]
+                        ),
+                        posterior_logits_next=tuple(
+                            tuple(float(value) for value in row)
+                            for row in distributional_values[
+                                "latent/posterior_logits_next"
+                            ][index]
+                        ),
                     )
                 )
             event = self._detectors[index].update(
@@ -270,6 +340,9 @@ class DetectingAgent:
         for writer in self._latent_writers:
             writer.close()
         self._latent_writers = []
+        for writer in self._distributional_latent_writers:
+            writer.close()
+        self._distributional_latent_writers = []
         close = getattr(self._agent, "close", None)
         if close is not None:
             close()
@@ -426,6 +499,35 @@ class DetectingAgent:
         }
         if len(expected) != 1:
             raise ValueError("latent feature dimensions must match")
+        return values
+
+    @staticmethod
+    def _distributional_latent_batches(
+        outputs: Mapping[str, Any], batch_size: int
+    ) -> dict[str, np.ndarray]:
+        values: dict[str, np.ndarray] = {}
+        for key in DISTRIBUTIONAL_LATENT_OUTPUT_KEYS:
+            if key not in outputs:
+                raise ValueError(f"missing distributional latent output: {key}")
+            value = np.asarray(outputs[key], dtype=np.float32)
+            if key.endswith("logits_next"):
+                valid_shape = value.ndim == 3 and value.shape[0] == batch_size
+            else:
+                valid_shape = value.ndim == 2 and value.shape[0] == batch_size
+            if not valid_shape:
+                raise ValueError(
+                    "distributional latent outputs have invalid batch shape"
+                )
+            if not np.isfinite(value).all():
+                raise ValueError(f"non-finite distributional latent output: {key}")
+            values[key] = value
+        deter_dims = {
+            len(values["latent/posterior_deter"][0]),
+            len(values["latent/prior_deter_next"][0]),
+            len(values["latent/posterior_deter_next"][0]),
+        }
+        if len(deter_dims) != 1:
+            raise ValueError("distributional deter dimensions must match")
         return values
 
     @staticmethod
