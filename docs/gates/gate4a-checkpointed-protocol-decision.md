@@ -165,3 +165,34 @@ not connected to Dreamer. The next branch must use a more shift-specific
 representation (for example acceleration/force channels or a learned
 action-conditioned latent transition with a frozen reference) and repeat the
 same independent stationary protocol.
+
+## Physical representation matrix follow-up (2026-07-24)
+
+The public trajectory probe was extended with four fixed representations:
+`delta`, `position_delta`, `velocity_delta` (Cartpole velocity dimension = 2),
+and reset-safe `second_difference`. The matrix used the existing four abrupt
+shift artifacts and three independent stationary seed artifacts, with the same
+calibration quantile, kNN size, persistence, and hard-gate limits for every
+representation. Reports and SHA-256 hashes are in
+`outputs/physical_representation_gate/matrix.json`.
+
+| Representation | All four shifts | All three stationary controls | Gate |
+| --- | --- | --- | --- |
+| delta | pass | fail, 53--807 false alarms / 10k | blocked |
+| position_delta | pass | fail, 10--794 false alarms / 10k | blocked |
+| velocity_delta | fail (gravity FAR 9.52/10k; friction AUROC 0.835) | fail, 16--70 false alarms / 10k | blocked |
+| second_difference | fail (AUROC 0.516--0.646 or delay > 500) | pass | blocked |
+
+No representation passes both the held-out shift and stationary-control gates.
+This result confirms that the public proprioception signal is physically
+observable but that a fixed local kNN residual is not sufficiently stable
+under policy and episode-state drift. The physical evaluator is retained as a
+control and must not be promoted into Dreamer.
+
+## Promotion decision
+
+The Representation Gate remains **BLOCKED**. The next independent branch may
+implement the frozen latent-transition artifact and pilot evaluator, but must
+use the same stationary-control protocol. Router, adapter, replay, uncertainty
+ablation, Gate 1, and the 220--320-run matrix remain blocked until either the
+physical or latent representation passes all controls.
