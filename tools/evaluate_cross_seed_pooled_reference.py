@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -158,3 +160,43 @@ def evaluate_loso_artifacts(
         "seed_reports": seed_reports,
         "passes_latent_gate": passes,
     }
+
+def _single_artifact(path: Path) -> Path:
+    artifacts = sorted(path.glob("*.jsonl"))
+    if len(artifacts) != 1:
+        raise ValueError(f"expected exactly one artifact in {path}")
+    return artifacts[0]
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input-root", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--seeds", default="0,1,2")
+    parser.add_argument("--shift-step", type=int, default=300)
+    args = parser.parse_args(argv)
+    seeds = tuple(int(value) for value in args.seeds.split(",") if value)
+    artifacts = tuple(
+        SeedArtifact(
+            seed,
+            _single_artifact(
+                args.input_root / f"seed{seed}" / "latent_stationary"
+            ),
+            _single_artifact(args.input_root / f"seed{seed}" / "latent_shift"),
+        )
+        for seed in seeds
+    )
+    report = evaluate_loso_artifacts(
+        artifacts,
+        shift_step=args.shift_step,
+    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return 0 if report["passes_latent_gate"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

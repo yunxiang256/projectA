@@ -7,11 +7,12 @@ from tools.evaluate_cross_seed_pooled_reference import (
     SeedArtifact,
     build_loso_banks,
     evaluate_loso_artifacts,
+    main,
 )
 
 
 def _record(seed: int, index: int, shifted: bool = False) -> dict[str, object]:
-    value = float(seed)
+    value = 0.0
     if shifted and index >= 300:
         value += 10.0
     logits = [[value, 1.0], [1.0, value]]
@@ -40,8 +41,10 @@ def _write(path: Path, records: list[dict[str, object]]) -> None:
 def _artifacts(tmp_path: Path) -> tuple[SeedArtifact, ...]:
     artifacts = []
     for seed in (0, 1, 2):
-        stationary = tmp_path / f"seed{seed}" / "stationary.jsonl"
-        shifted = tmp_path / f"seed{seed}" / "shift.jsonl"
+        stationary = (
+            tmp_path / f"seed{seed}" / "latent_stationary" / "artifact.jsonl"
+        )
+        shifted = tmp_path / f"seed{seed}" / "latent_shift" / "artifact.jsonl"
         _write(stationary, [_record(seed, index) for index in range(400)])
         _write(
             shifted,
@@ -93,3 +96,41 @@ def test_evaluate_loso_artifacts_reports_metrics_deterministically(
         assert "false_alarm_rate_per_10k" in control
         assert "passes_latent_gate" in control
     assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+def test_main_writes_report_and_returns_gate_status(tmp_path: Path) -> None:
+    _artifacts(tmp_path)
+    passing_output = tmp_path / "passing.json"
+    failing_output = tmp_path / "failing.json"
+
+    passing_code = main(
+        [
+            "--input-root",
+            str(tmp_path),
+            "--output",
+            str(passing_output),
+            "--seeds",
+            "0,1,2",
+            "--shift-step",
+            "300",
+        ]
+    )
+    failing_code = main(
+        [
+            "--input-root",
+            str(tmp_path),
+            "--output",
+            str(failing_output),
+            "--seeds",
+            "0,1,2",
+            "--shift-step",
+            "399",
+        ]
+    )
+
+    passing_report = json.loads(passing_output.read_text(encoding="utf-8"))
+    failing_report = json.loads(failing_output.read_text(encoding="utf-8"))
+    assert passing_code == 0
+    assert passing_report["passes_latent_gate"] is True
+    assert passing_output.read_text(encoding="utf-8").endswith("\n")
+    assert failing_code == 1
+    assert failing_report["passes_latent_gate"] is False
