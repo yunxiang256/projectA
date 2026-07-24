@@ -214,6 +214,35 @@ therefore cannot be converted into a valid latent artifact without inventing
 information. No latent Gate result is claimed, and no synthetic pilot is used
 as evidence for the paper.
 
-The latent branch remains **DATA-BLOCKED** pending an optional frozen-checkpoint
+At the time of this earlier entry, the latent branch remained **DATA-BLOCKED** pending an optional frozen-checkpoint
 export path that records the required vectors without changing the upstream
 snapshot or consuming oracle schedule metadata.
+
+## Latent exporter smoke and held-out pilot (2026-07-24)
+
+The frozen checkpoint latent exporter is now connected without modifying
+`third_party/dreamerv3_upstream`. A 300-step Cartpole eval-only run using
+checkpoint `outputs/diagnostic-stationary-pretrain/dreamerv3-shift-benchmark__dmc_cartpole_swingup__s2__987307cbe559/ckpt/20260723T151924F612996`
+produced 299 records with 16-dimensional posterior/prior features and a
+1-dimensional action. The artifact contains only the contract fields and
+strictly increasing steps; no oracle or schedule metadata is emitted.
+
+For an evaluator smoke test, a stationary artifact was split into 100 train
+and 100 calibration records, and the abrupt mass-shift artifact was held out
+for 299 evaluation records (shift step 100). The report is
+`outputs/latent-eval-inputs-20260724/report.json`:
+
+| Metric | Result |
+| --- | ---: |
+| AUROC | 0.6884 |
+| False alarms / 10k | 0.0 |
+| First detection delay | missing |
+| Scalar residuals included | no |
+| Latent Gate | **fail** |
+
+This is a valid exporter/evaluator integration result, not a paper result.
+The latent branch is no longer data-blocked, but it remains **Gate-blocked**:
+the current frozen representation fails the AUROC and detection requirements.
+Do not launch router, adapter, replay, uncertainty, Gate 1, or the
+220--320-run matrix. The next latent branch must improve transition
+identifiability and repeat the independent stationary-control protocol.
