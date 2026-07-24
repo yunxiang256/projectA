@@ -37,13 +37,27 @@ def _read_exit_code(run_dir: Path) -> int:
     return code
 
 
-def _checkpoint_hashes(run_dir: Path) -> dict[str, str]:
+def _checkpoint_path(run_dir: Path) -> Path:
     checkpoint = run_dir / _CHECKPOINT_DIR
+    if checkpoint.is_dir() and any(path.is_file() for path in checkpoint.rglob("*")):
+        return checkpoint
+    config_path = run_dir / "config.json"
+    if config_path.is_file():
+        raw = json.loads(config_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and isinstance(raw.get("from_checkpoint"), str):
+            candidate = Path(raw["from_checkpoint"]).resolve()
+            if candidate.is_dir() and any(
+                path.is_file() for path in candidate.rglob("*")
+            ):
+                return candidate
+    raise ValueError(f"checkpoint missing: {run_dir}")
+
+
+def _checkpoint_hashes(run_dir: Path) -> tuple[Path, dict[str, str]]:
+    checkpoint = _checkpoint_path(run_dir)
     files = sorted(path for path in checkpoint.rglob("*") if path.is_file())
-    if not checkpoint.is_dir() or not files:
-        raise ValueError(f"checkpoint missing: {run_dir}")
-    return {
-        str(path.relative_to(run_dir)): _sha256(path)
+    return checkpoint, {
+        str(path.relative_to(checkpoint)): _sha256(path)
         for path in files
     }
 
@@ -102,13 +116,14 @@ def validate_checkpoint_artifact(
     run_dir = run_dir.resolve()
     latent_artifact_dir = latent_artifact_dir.resolve()
     exit_code = _read_exit_code(run_dir)
-    checkpoint_hashes = _checkpoint_hashes(run_dir)
+    checkpoint_path, checkpoint_hashes = _checkpoint_hashes(run_dir)
     paths = _artifact_paths(latent_artifact_dir)
     record_count, dimensions = _validate_records(paths)
     require_verified_upstream(_upstream_from_run(run_dir))
     return {
         "run_dir": str(run_dir),
         "exit_code": exit_code,
+        "checkpoint": str(checkpoint_path),
         "checkpoint_sha256": checkpoint_hashes,
         "artifact_count": len(paths),
         "record_count": record_count,

@@ -1,0 +1,43 @@
+# Shift-Sensitive latent pilot
+
+Decision: **NOT_READY**
+
+This is a bounded Cartpole smoke pilot. It validates the frozen-checkpoint
+and artifact protocol but does not support a publication or Gate 1 claim.
+
+## Protocol
+
+- Task: dmc_cartpole_swingup
+- Seed: 2
+- Pretraining steps: 300
+- Evaluation steps: 300
+- Shift: abrupt mass, step 100, scale 1.5
+- Configuration digest: 7358d73ff966
+- Shift-sensitive config: {"delta_weight": 0.05, "enabled": true, "hidden_dim": 128, "rank": 0, "transition_weight": 0.1}
+- Frozen checkpoint: /workspace/projectA/outputs/shift-sensitive-pilot-v1/pretrain/dreamerv3-online-detector__dmc_cartpole_swingup__s2__d64278a914c1/ckpt/20260724T063152F015497
+
+## Artifact integrity
+
+| Split | Exit | Records | Dimensions | Checkpoint |
+|---|---:|---:|---|---|
+| calibration | 0 | 299 | {'posterior': 16, 'action': 1, 'prior_next': 16, 'posterior_next': 16} | /workspace/projectA/outputs/shift-sensitive-pilot-v1/pretrain/dreamerv3-online-detector__dmc_cartpole_swingup__s2__d64278a914c1/ckpt/20260724T063152F015497 |
+| control | 0 | 299 | {'posterior': 16, 'action': 1, 'prior_next': 16, 'posterior_next': 16} | /workspace/projectA/outputs/shift-sensitive-pilot-v1/pretrain/dreamerv3-online-detector__dmc_cartpole_swingup__s2__d64278a914c1/ckpt/20260724T063152F015497 |
+| mass_shift | 0 | 299 | {'posterior': 16, 'action': 1, 'prior_next': 16, 'posterior_next': 16} | /workspace/projectA/outputs/shift-sensitive-pilot-v1/pretrain/dreamerv3-online-detector__dmc_cartpole_swingup__s2__d64278a914c1/ckpt/20260724T063152F015497 |
+
+All three eval streams passed strict latent schema validation, monotonic
+steps, finite values, SHA-256 capture, and upstream manifest verification.
+
+## Latent evaluator
+
+- Train stream: control (299 records)
+- Calibration stream: calibration (299 records)
+- Held-out mass-shift stream: mass_shift (299 records)
+- Scalar residuals: ['reward_error']
+- AUROC: 0.5502 (required >= 0.85)
+- False alarms per 10,000: 0.0000 (required <= 1)
+- First detection delay: None (required <= 500)
+- Detected boundary: []
+
+The held-out shift had no detected boundary and AUROC was below the
+preregistered threshold. The branch remains Gate-blocked; threshold tuning
+alone is not accepted as a promotion path.

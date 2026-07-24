@@ -89,6 +89,34 @@ def test_validator_fails_closed_for_missing_or_failed_artifacts(
         validate_checkpoint_artifact(run_dir, artifacts)
 
 
+
+def test_validator_accepts_eval_run_referencing_frozen_checkpoint(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source_run, artifacts, upstream = _prepare_run(tmp_path)
+    eval_run = tmp_path / "eval"
+    eval_run.mkdir()
+    (eval_run / "exit_code.txt").write_text("0\n", encoding="utf-8")
+    (eval_run / "config.json").write_text(
+        json.dumps(
+            {
+                "from_checkpoint": str(source_run / "ckpt"),
+                "upstream": str(upstream),
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "tools.validate_shift_sensitive_checkpoint.require_verified_upstream",
+        lambda _path: None,
+    )
+
+    result = validate_checkpoint_artifact(eval_run, artifacts)
+
+    assert result["checkpoint"] == str((source_run / "ckpt").resolve())
+    assert result["checkpoint_sha256"]
+
+
 def test_validator_propagates_upstream_immutability_failure(
     tmp_path: Path, monkeypatch
 ) -> None:
