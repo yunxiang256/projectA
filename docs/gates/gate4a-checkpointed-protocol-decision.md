@@ -304,3 +304,25 @@ limit of 1 per 10,000 transitions. The Representation Gate remains
 policy-induced drift (for example, a frozen action-conditioned transition
 representation with an online reference protocol) and repeat the same three
 stationary controls.
+
+## Cross-seed pooled frozen reference (2026-07-25)
+
+A strict leave-one-seed-out evaluator pooled 100 stationary train and 100
+stationary calibration records from each of the two non-held-out seeds. The
+reference and threshold were frozen for the held-out stationary and mass x3
+streams. No GPU training or oracle metadata was used. The auditable report is
+`outputs/physics-anchor-representation-pilot-v3-retry-20260724/report.loso-pooled.json`
+(SHA-256 `6ceaf6931b278d84d759fac0b9b6d5670a72cdcd15acbc6d464876593551e020`).
+
+| Held-out seed | Aggregate AUROC | Physics AUROC | Shift FAR / 10k | Delay | Stationary FAR / 10k |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.5909 | 0.9627 | 2366.7 | 0 | 2562.6 |
+| 1 | 0.4662 | 0.7378 | 5000.0 | 1 | 4995.0 |
+| 2 | 0.4853 | 0.8914 | 5000.0 | 1 | 4995.0 |
+
+The LOSO gate is **BLOCKED**. Independent Dreamer checkpoints do not share an
+aligned RSSM coordinate system, so raw latent pooling increases stationary
+mismatch rather than solving it. PhysicsAnchor is more invariant but remains
+insufficient on seed 1 and fails all stationary controls. Raw cross-seed latent
+pooling is closed; the next branch must use a seed-invariant representation.
+Gate 1 and the 220--320-run matrix remain blocked.
