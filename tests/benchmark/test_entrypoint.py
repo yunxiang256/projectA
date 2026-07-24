@@ -218,6 +218,36 @@ def test_shift_sensitive_config_file_is_exact(tmp_path: Path) -> None:
         shift_sensitive_config_from_file(path)
 
 
+
+def test_shift_sensitive_config_file_accepts_legacy_and_extended_fields(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "shift_sensitive.json"
+    legacy = {
+        "enabled": True,
+        "transition_weight": 0.1,
+        "delta_weight": 0.05,
+        "hidden_dim": 16,
+        "rank": 0,
+    }
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    assert shift_sensitive_config_from_file(path).horizons == (1, 3)
+
+    extended = {
+        **legacy,
+        "physics_weight": 0.2,
+        "multi_step_weight": 0.1,
+        "horizons": [1, 5],
+        "normalization_epsilon": 0.001,
+    }
+    path.write_text(json.dumps(extended), encoding="utf-8")
+    assert shift_sensitive_config_from_file(path).horizons == (1, 5)
+
+    path.write_text(json.dumps({**extended, "unknown": 1}), encoding="utf-8")
+    with pytest.raises(ValueError, match="shift-sensitive config"):
+        shift_sensitive_config_from_file(path)
+
+
 def test_patch_upstream_make_agent_enables_shift_sensitive_wrapper(
     tmp_path: Path,
 ) -> None:

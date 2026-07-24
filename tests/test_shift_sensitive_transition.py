@@ -13,7 +13,11 @@ from shift_dreamer.shift_sensitive_transition import (
     action_conditioned_targets,
     auxiliary_losses,
     huber_loss,
+    masked_huber_mean,
+    physics_anchor_targets,
+    robust_scale,
     transition_feature,
+    unroll_transition,
 )
 
 
@@ -60,6 +64,71 @@ def test_shift_sensitive_config_rejects_invalid_hyperparameters(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         ShiftSensitiveConfig(**kwargs)
+
+
+
+def test_v2_config_defaults_and_validation() -> None:
+    config = ShiftSensitiveConfig()
+    assert config.physics_weight == pytest.approx(0.2)
+    assert config.multi_step_weight == pytest.approx(0.1)
+    assert config.horizons == (1, 3)
+    assert config.normalization_epsilon == pytest.approx(1e-3)
+
+    with pytest.raises(ValueError, match="horizons"):
+        ShiftSensitiveConfig(horizons=(2, 3))
+    with pytest.raises(ValueError, match="horizons"):
+        ShiftSensitiveConfig(horizons=(1, 1))
+    with pytest.raises(ValueError, match="epsilon"):
+        ShiftSensitiveConfig(normalization_epsilon=0.0)
+    with pytest.raises(ValueError, match="physics_weight"):
+        ShiftSensitiveConfig(physics_weight=-0.1)
+
+
+def test_robust_scale_is_finite_positive_and_stops_gradient() -> None:
+    values = jnp.asarray([[0.0, 1.0], [1.0, 3.0], [2.0, 5.0]], jnp.float32)
+    scale = robust_scale(values, 1e-3)
+    assert scale.shape == (2,)
+    assert bool(jnp.all(jnp.isfinite(scale)))
+    assert bool(jnp.all(scale >= 1e-3))
+    gradient = jax.grad(lambda value: jnp.sum(robust_scale(value, 1e-3)))(values)
+    np.testing.assert_array_equal(gradient, jnp.zeros_like(values))
+
+
+def test_masked_huber_mean_handles_empty_and_scaled_masks() -> None:
+    prediction = jnp.asarray([[2.0, 0.0], [100.0, 100.0]], jnp.float32)
+    target = jnp.zeros_like(prediction)
+    scale = jnp.asarray([2.0, 1.0], jnp.float32)
+    assert float(
+        masked_huber_mean(prediction, target, jnp.asarray([1.0, 0.0]), scale)
+    ) == pytest.approx(0.25)
+    assert float(masked_huber_mean(prediction, target, jnp.zeros((2,)), scale)) == 0.0
+
+
+def test_unroll_transition_recursively_uses_predicted_feature() -> None:
+    class Increment:
+        def __call__(self, posterior, action):
+            return {"transition": posterior + action}
+
+    posterior = jnp.zeros((1, 2), jnp.float32)
+    actions = jnp.asarray([[[1.0, 1.0], [2.0, 2.0], [4.0, 4.0]]])
+    predictions = unroll_transition(Increment(), posterior, actions, (1, 3))
+    np.testing.assert_allclose(predictions[1], [[1.0, 1.0]])
+    np.testing.assert_allclose(predictions[3], [[7.0, 7.0]])
+
+
+def test_physics_anchor_targets_validate_public_position_velocity() -> None:
+    obs = {
+        "position": jnp.zeros((2, 3, 2), jnp.float32),
+        "velocity": jnp.ones((2, 3, 1), jnp.float32),
+    }
+    targets = physics_anchor_targets(obs)
+    assert targets.shape == (2, 3, 3)
+    with pytest.raises(ValueError, match="position"):
+        physics_anchor_targets({"velocity": obs["velocity"]})
+    bad = dict(obs)
+    bad["position"] = jnp.full((2, 3, 2), jnp.inf)
+    with pytest.raises(ValueError, match="finite"):
+        physics_anchor_targets(bad)
 
 
 def test_transition_feature_flattens_deterministically() -> None:

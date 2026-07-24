@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
@@ -20,18 +21,42 @@ class ShiftSensitiveConfig:
     delta_weight: float = 0.05
     hidden_dim: int = 128
     rank: int = 0
+    physics_weight: float = 0.2
+    multi_step_weight: float = 0.1
+    horizons: tuple[int, ...] = (1, 3)
+    normalization_epsilon: float = 1e-3
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
             raise ValueError("enabled must be a boolean")
-        if self.transition_weight < 0:
-            raise ValueError("transition_weight must be non-negative")
-        if self.delta_weight < 0:
-            raise ValueError("delta_weight must be non-negative")
+        for name, value in (
+            ("transition_weight", self.transition_weight),
+            ("delta_weight", self.delta_weight),
+            ("physics_weight", self.physics_weight),
+            ("multi_step_weight", self.multi_step_weight),
+        ):
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be non-negative and finite")
         if self.hidden_dim <= 0:
             raise ValueError("hidden_dim must be positive")
         if self.rank < 0:
             raise ValueError("rank must be non-negative")
+        if (
+            not math.isfinite(self.normalization_epsilon)
+            or self.normalization_epsilon <= 0
+        ):
+            raise ValueError("normalization_epsilon must be positive and finite")
+        horizons = tuple(self.horizons)
+        if (
+            not horizons
+            or any(type(value) is not int or value <= 0 for value in horizons)
+            or tuple(sorted(set(horizons))) != horizons
+            or 1 not in horizons
+        ):
+            raise ValueError(
+                "horizons must be strictly increasing positive integers containing one"
+            )
+        object.__setattr__(self, "horizons", horizons)
 
 
 def transition_feature(feat: Mapping[str, Any]) -> jax.Array:
@@ -136,6 +161,101 @@ def _masked_mean(values: jax.Array, mask: jax.Array) -> jax.Array:
     weights = mask.reshape((-1,) + (1,) * (values.ndim - 1))
     denominator = jnp.maximum(jnp.sum(mask), 1.0) * values.shape[-1]
     return jnp.sum(values * weights) / denominator
+
+
+
+def robust_scale(values: jax.Array, epsilon: float) -> jax.Array:
+    """Return a stop-gradient per-dimension median/MAD scale."""
+    if not math.isfinite(epsilon) or epsilon <= 0:
+        raise ValueError("epsilon must be positive and finite")
+    values = jnp.asarray(values)
+    if values.ndim < 1 or values.shape[0] == 0:
+        raise ValueError("values must contain a non-empty batch dimension")
+    center = jnp.median(values, axis=0)
+    deviation = jnp.median(jnp.abs(values - center), axis=0)
+    scale = jnp.maximum(1.4826 * deviation, epsilon)
+    return jax.lax.stop_gradient(scale)
+
+
+def masked_huber_mean(
+    prediction: jax.Array,
+    target: jax.Array,
+    mask: jax.Array,
+    scale: jax.Array | None = None,
+) -> jax.Array:
+    """Return a finite masked Huber mean with optional detached scaling."""
+    prediction = jnp.asarray(prediction)
+    target = jnp.asarray(target)
+    if prediction.shape != target.shape or prediction.ndim < 2:
+        raise ValueError("prediction and target shapes must match")
+    mask = jnp.asarray(mask, dtype=prediction.dtype)
+    if mask.ndim != 1 or mask.shape[0] != prediction.shape[0]:
+        raise ValueError("mask must match the batch dimension")
+    if scale is None:
+        scale = jnp.ones((prediction.shape[-1],), prediction.dtype)
+    else:
+        scale = jnp.asarray(scale, dtype=prediction.dtype)
+        if scale.shape != (prediction.shape[-1],):
+            raise ValueError("scale must match the feature dimension")
+        if not bool(jnp.all(jnp.isfinite(scale))) or bool(jnp.any(scale <= 0)):
+            raise ValueError("scale must be finite and positive")
+    normalized = (prediction - target) / jax.lax.stop_gradient(scale)
+    values = huber_loss(normalized, jnp.zeros_like(normalized))
+    weights = mask.reshape((-1,) + (1,) * (values.ndim - 1))
+    denominator = jnp.maximum(jnp.sum(mask), 1.0) * values.shape[-1]
+    result = jnp.sum(values * weights) / denominator
+    return jnp.where(jnp.sum(mask) > 0, result, jnp.asarray(0.0, prediction.dtype))
+
+
+def unroll_transition(
+    module: Any,
+    posterior: jax.Array,
+    actions: jax.Array,
+    horizons: tuple[int, ...],
+) -> dict[int, jax.Array]:
+    """Recursively predict configured transition horizons."""
+    posterior = jnp.asarray(posterior)
+    actions = jnp.asarray(actions, dtype=posterior.dtype)
+    if posterior.ndim != 2 or actions.ndim != 3:
+        raise ValueError("posterior and actions must have batch tensors")
+    if posterior.shape[0] != actions.shape[0]:
+        raise ValueError("posterior and actions batch shapes must match")
+    if not horizons or any(value <= 0 for value in horizons):
+        raise ValueError("horizons must be positive")
+    maximum = max(horizons)
+    if actions.shape[1] < maximum:
+        raise ValueError("actions do not cover requested horizons")
+    current = posterior
+    predictions: dict[int, jax.Array] = {}
+    for step in range(1, maximum + 1):
+        output = module(current, actions[:, step - 1])
+        if not isinstance(output, Mapping) or "transition" not in output:
+            raise ValueError("transition module output is invalid")
+        current = jnp.asarray(output["transition"])
+        if current.shape != posterior.shape:
+            raise ValueError("transition prediction shape mismatch")
+        if step in horizons:
+            predictions[step] = current
+    return predictions
+
+
+def physics_anchor_targets(obs: Mapping[str, Any]) -> jax.Array:
+    """Flatten public position/velocity observations into aligned targets."""
+    if "position" not in obs or "velocity" not in obs:
+        raise ValueError("position and velocity targets are required")
+    position = jnp.asarray(obs["position"])
+    velocity = jnp.asarray(obs["velocity"])
+    if position.ndim < 2 or velocity.ndim < 2:
+        raise ValueError("position and velocity targets need batch and time")
+    if position.shape[:2] != velocity.shape[:2]:
+        raise ValueError("position and velocity target shapes must match")
+    if not bool(jnp.all(jnp.isfinite(position))) or not bool(
+        jnp.all(jnp.isfinite(velocity))
+    ):
+        raise ValueError("physics targets must be finite")
+    position = position.reshape((*position.shape[:2], -1))
+    velocity = velocity.reshape((*velocity.shape[:2], -1))
+    return jnp.concatenate((position, velocity), axis=-1)
 
 
 def auxiliary_losses(

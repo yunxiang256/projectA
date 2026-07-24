@@ -58,12 +58,18 @@ ROUTER_CONFIG_FIELDS = (
     "novelty_threshold",
     "temperature",
 )
-SHIFT_SENSITIVE_CONFIG_FIELDS = (
+LEGACY_SHIFT_SENSITIVE_CONFIG_FIELDS = (
     "enabled",
     "transition_weight",
     "delta_weight",
     "hidden_dim",
     "rank",
+)
+SHIFT_SENSITIVE_CONFIG_FIELDS = LEGACY_SHIFT_SENSITIVE_CONFIG_FIELDS + (
+    "physics_weight",
+    "multi_step_weight",
+    "horizons",
+    "normalization_epsilon",
 )
 
 
@@ -125,12 +131,21 @@ def router_config_from_file(path: Path) -> RouterConfig:
 
 def shift_sensitive_config_from_file(path: Path) -> ShiftSensitiveConfig:
     raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict) or set(raw) != set(SHIFT_SENSITIVE_CONFIG_FIELDS):
+    if not isinstance(raw, dict):
+        raise ValueError("shift-sensitive config must be an object")
+    fields = set(raw)
+    if fields == set(LEGACY_SHIFT_SENSITIVE_CONFIG_FIELDS):
+        return ShiftSensitiveConfig(**raw)
+    if fields != set(SHIFT_SENSITIVE_CONFIG_FIELDS):
         raise ValueError(
-            "shift-sensitive config must contain exactly: "
-            + ", ".join(SHIFT_SENSITIVE_CONFIG_FIELDS)
+            "shift-sensitive config must contain exactly the legacy or extended fields"
         )
-    return ShiftSensitiveConfig(**raw)
+    return ShiftSensitiveConfig(
+        **{
+            **raw,
+            "horizons": tuple(raw["horizons"]),
+        }
+    )
 
 
 def patch_upstream_make_replay(
