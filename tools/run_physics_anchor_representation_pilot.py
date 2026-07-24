@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from shift_dreamer.benchmark.schedule import abrupt_schedule
 from shift_dreamer.detector import DetectorConfig
@@ -23,6 +24,7 @@ def _split_stationary(source: Path, root: Path) -> tuple[Path, Path]:
     records = list(load_distributional_records(source))
     if len(records) < 200:
         raise ValueError("stationary pilot artifact must contain 200 records")
+    root.mkdir(parents=True, exist_ok=True)
     train = root / "train.jsonl"
     calibration = root / "calibration.jsonl"
     for target, subset in ((train, records[:100]), (calibration, records[100:200])):
@@ -93,7 +95,7 @@ def run_pilot(
         cusum_drift=0.1,
         cusum_threshold=1.0,
     )
-    seed_reports: list[dict[str, object]] = []
+    seed_reports: list[dict[str, Any]] = []
     for seed in seeds:
         seed_root = output / f"seed{seed}"
         pretrain_code, pretrain_run = run_detector_shift(

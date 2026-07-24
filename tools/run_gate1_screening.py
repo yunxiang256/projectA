@@ -70,6 +70,7 @@ def _config(case: dict[str, Any], schedule: ShiftSchedule) -> dict[str, Any]:
         "router_config": asdict(router),
         "boundary_replay": False,
         "trainable_adapters": True,
+        "distributional_latent": False,
     }
 
 

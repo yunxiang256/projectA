@@ -277,3 +277,30 @@ calibration / held-out split, the reward-augmented report
 false alarms `0.0 / 10k`, and no detected boundary. The evaluator included
 `reward_error` and returned `passes_latent_gate=false`. The scalar channel
 therefore does not rescue identifiability; the latent branch remains blocked.
+
+## PhysicsAnchor representation pilot v3 (2026-07-24)
+
+The three-seed PhysicsAnchor pilot completed successfully after fixing a
+runner-only output-directory bug. A second protocol audit found that the
+Dreamer artifact `step` field is a global checkpoint counter (seed 0 starts at
+4235), while `ShiftedEnv` schedules the mutation at evaluation-local step 300.
+The evaluator was corrected to use evaluation order for shift labels and to
+retain artifact steps only for boundary reporting. The original uncorrected
+`report.json` is therefore not used as evidence; the corrected report is
+`outputs/physics-anchor-representation-pilot-v3-retry-20260724/report.corrected.json`.
+
+| Seed | Aggregate shift AUROC | Physics AUROC | Shift FAR / 10k | Delay | Stationary FAR / 10k | Gate |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 0 | 0.8977 | 0.9508 | 733.3 | 6 | 2432.4 | fail |
+| 1 | 0.7318 | 0.8738 | 233.3 | 54 | 400.4 | fail |
+| 2 | 0.7903 | 0.8936 | 1233.3 | 0 | 2602.6 | fail |
+
+The physical anchor is therefore observable but not stable enough for an
+oracle-free detector: the aggregate detector misses the AUROC target on two
+seeds and every independent stationary control violates the hard false-alarm
+limit of 1 per 10,000 transitions. The Representation Gate remains
+**BLOCKED**. Do not launch router, replay, adapter, uncertainty, Gate 1, or the
+220--320-run matrix. The next branch must address cross-seed calibration and
+policy-induced drift (for example, a frozen action-conditioned transition
+representation with an online reference protocol) and repeat the same three
+stationary controls.

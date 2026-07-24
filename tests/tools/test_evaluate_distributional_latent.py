@@ -70,6 +70,29 @@ def test_shifted_stream_reports_channel_metrics_and_passes_gate(
     assert report["passes_latent_gate"] is True
 
 
+def test_shift_labels_use_evaluation_order_for_offset_steps(
+    tmp_path: Path,
+) -> None:
+    train = tmp_path / "train.jsonl"
+    calibration = tmp_path / "calibration.jsonl"
+    evaluation = tmp_path / "evaluation.jsonl"
+    _write(train, [_record(step + 1000) for step in range(10)])
+    _write(calibration, [_record(step + 1010) for step in range(10)])
+    _write(
+        evaluation,
+        [_record(step + 2000) for step in range(20)]
+        + [_record(step + 2020, shifted=True) for step in range(10)],
+    )
+
+    report = evaluate_distributional_latent(
+        train, calibration, evaluation, shift_step=20, config=_config()
+    )
+
+    assert report["auroc"] >= 0.85
+    assert report["first_detection_delay"] is not None
+    assert report["passes_latent_gate"] is True
+
+
 def test_stationary_stream_reports_false_alarm_rate(
     tmp_path: Path,
 ) -> None:

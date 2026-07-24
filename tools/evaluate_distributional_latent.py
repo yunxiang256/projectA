@@ -175,23 +175,25 @@ def _boundaries(
     threshold: float,
     drift: float,
     persistence: int,
-) -> list[int]:
-    boundaries: list[int] = []
+) -> list[tuple[int, int]]:
+    boundaries: list[tuple[int, int]] = []
     cusum = 0.0
     streak = 0
-    for record, score in zip(records, scores, strict=True):
+    for index, (record, score) in enumerate(zip(records, scores, strict=True)):
         cusum = max(0.0, cusum + score - drift)
         if cusum >= threshold:
             streak += 1
         else:
             streak = 0
         if streak >= persistence:
-            boundaries.append(record.step)
+            boundaries.append((index, record.step))
             cusum = 0.0
             streak = 0
     return boundaries
 
 
+# ``shift_step`` is an evaluation-local transition index. Artifact ``step``
+# values may be global checkpoint counters and are retained only for reporting.
 def evaluate_distributional_latent(
     train_path: Path,
     calibration_path: Path,
@@ -223,52 +225,58 @@ def evaluate_distributional_latent(
         1e-6,
         float(sorted(calibration_aggregate)[min(rank, len(calibration_aggregate) - 1)]),
     )
-    boundaries = _boundaries(
+    boundary_events = _boundaries(
         evaluation,
         scores,
         threshold,
         config.cusum_drift,
         config.persistence,
     )
+    boundaries = [step for _, step in boundary_events]
     if shift_step is None:
         negative: list[float] = []
         positive: list[float] = []
-        pre_boundaries = boundaries
-        post_boundaries: list[int] = []
+        pre_boundaries = boundary_events
+        post_boundaries: list[tuple[int, int]] = []
         false_alarm_rate = len(boundaries) * 10000.0 / max(1, len(evaluation))
     else:
         negative = [
             score
-            for record, score in zip(evaluation, scores, strict=True)
-            if record.step < shift_step
+            for index, score in enumerate(scores)
+            if index < shift_step
         ]
         positive = [
             score
-            for record, score in zip(evaluation, scores, strict=True)
-            if record.step >= shift_step
+            for index, score in enumerate(scores)
+            if index >= shift_step
         ]
-        pre_boundaries = [step for step in boundaries if step < shift_step]
-        post_boundaries = [step for step in boundaries if step >= shift_step]
+        pre_boundaries = [
+            event for event in boundary_events if event[0] < shift_step
+        ]
+        post_boundaries = [
+            event for event in boundary_events if event[0] >= shift_step
+        ]
         false_alarm_rate = len(pre_boundaries) * 10000.0 / max(1, len(negative))
     channel_auroc = {}
     for channel in sorted(normalized):
         channel_negative = [
             value
-            for record, value in zip(
-                evaluation, normalized[channel], strict=True
-            )
-            if shift_step is not None and record.step < shift_step
+            for index, value in enumerate(normalized[channel])
+            if shift_step is not None and index < shift_step
         ]
         channel_positive = [
             value
-            for record, value in zip(
-                evaluation, normalized[channel], strict=True
-            )
-            if shift_step is not None and record.step >= shift_step
+            for index, value in enumerate(normalized[channel])
+            if shift_step is not None and index >= shift_step
         ]
         channel_auroc[channel] = _rank_auc(channel_negative, channel_positive)
-    first = post_boundaries[0] if post_boundaries else None
-    delay = first - shift_step if first is not None and shift_step is not None else None
+    first = post_boundaries[0][1] if post_boundaries else None
+    first_index = post_boundaries[0][0] if post_boundaries else None
+    delay = (
+        first_index - shift_step
+        if first_index is not None and shift_step is not None
+        else None
+    )
     missing = shift_step is not None and first is None
     auroc = _rank_auc(negative, positive)
     passes = (
