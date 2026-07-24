@@ -46,8 +46,16 @@ def test_second_difference_rejects_step_gap() -> None:
 def test_velocity_modes_reject_odd_state_dimension() -> None:
     current = record(1, (1.0, 2.0, 3.0), (1.5, 2.0, 3.5))
 
-    with pytest.raises(ValueError, match="even"):
+    with pytest.raises(ValueError, match="explicit"):
         derive_target(current, "velocity_delta")
+
+
+def test_velocity_modes_accept_explicit_odd_dimension_layout() -> None:
+    current = record(1, (1.0, 2.0, 3.0), (1.5, 2.0, 3.5))
+
+    assert derive_target(current, "velocity_delta", velocity_dim=1) == pytest.approx(
+        (0.5,)
+    )
 
 
 def test_unknown_mode_is_rejected() -> None:

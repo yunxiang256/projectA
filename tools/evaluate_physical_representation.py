@@ -23,6 +23,7 @@ from tools.evaluate_transition_probe import _rank_auc
 @dataclass(frozen=True)
 class PhysicalRepresentationEvalConfig:
     knn_k: int = 3
+    velocity_dim: int | None = None
     calibration_quantile: float = 0.999
     persistence: int = 3
     auroc_min: float = 0.85
@@ -32,6 +33,8 @@ class PhysicalRepresentationEvalConfig:
     def __post_init__(self) -> None:
         if self.knn_k <= 0:
             raise ValueError("knn_k must be positive")
+        if self.velocity_dim is not None and self.velocity_dim <= 0:
+            raise ValueError("velocity_dim must be positive")
         if not 0 < self.calibration_quantile < 1:
             raise ValueError("calibration_quantile must be between zero and one")
         if self.persistence <= 0:
@@ -52,12 +55,17 @@ def _sha256(path: Path) -> str:
 
 class _RepresentationKNN:
     def __init__(
-        self, records: list[TransitionRecord], mode: RepresentationMode, k: int
+        self,
+        records: list[TransitionRecord],
+        mode: RepresentationMode,
+        k: int,
+        velocity_dim: int | None,
     ) -> None:
         if not records:
             raise ValueError("training records must not be empty")
         self.mode = mode
         self.k = k
+        self.velocity_dim = velocity_dim
         features = np.asarray(
             [(*r.state, *r.action) for r in records], dtype=np.float64
         )
@@ -88,6 +96,7 @@ class _RepresentationKNN:
                     record,
                     mode,
                     records[index - 1] if mode == "second_difference" else None,
+                    velocity_dim,
                 )
                 for index, record in enumerate(records)
                 if mode != "second_difference" or index > 0
@@ -113,7 +122,8 @@ class _RepresentationKNN:
         self, record: TransitionRecord, previous: TransitionRecord | None = None
     ) -> float:
         target = np.asarray(
-            derive_target(record, self.mode, previous), dtype=np.float64
+            derive_target(record, self.mode, previous, self.velocity_dim),
+            dtype=np.float64,
         )
         feature = np.asarray([*record.state, *record.action], dtype=np.float64)
         feature = (feature - self._feature_center) / self._feature_scale
@@ -136,7 +146,20 @@ def _scores(
     scores: list[float] = []
     prior = previous
     for record in records:
-        scores.append(probe.score(record, prior))
+        contiguous = (
+            prior is not None
+            and record.step == prior.step + 1
+            and np.allclose(
+                np.asarray(prior.next_state),
+                np.asarray(record.state),
+                rtol=0.0,
+                atol=1e-6,
+            )
+        )
+        if probe.mode == "second_difference" and not contiguous:
+            scores.append(0.0)
+        else:
+            scores.append(probe.score(record, prior))
         prior = record
     return scores
 
@@ -165,7 +188,7 @@ def _evaluate_mode(
     mode: RepresentationMode,
     config: PhysicalRepresentationEvalConfig,
 ) -> dict[str, Any]:
-    probe = _RepresentationKNN(train, mode, config.knn_k)
+    probe = _RepresentationKNN(train, mode, config.knn_k, config.velocity_dim)
     calibration_scores = _scores(
         probe, calibration, train[-1] if mode == "second_difference" else None
     )

@@ -11,9 +11,7 @@ from shift_dreamer.transition_probe import TransitionRecord
 RepresentationMode = Literal[
     "delta", "velocity_delta", "position_delta", "second_difference"
 ]
-_MODES = frozenset(
-    {"delta", "velocity_delta", "position_delta", "second_difference"}
-)
+_MODES = frozenset({"delta", "velocity_delta", "position_delta", "second_difference"})
 
 
 def _state_arrays(record: TransitionRecord) -> tuple[np.ndarray, np.ndarray]:
@@ -28,14 +26,18 @@ def _state_arrays(record: TransitionRecord) -> tuple[np.ndarray, np.ndarray]:
     return state, next_state
 
 
-def _velocity_delta(record: TransitionRecord) -> np.ndarray:
+def _velocity_delta(
+    record: TransitionRecord, velocity_dim: int | None = None
+) -> np.ndarray:
     state, next_state = _state_arrays(record)
-    if len(state) % 2:
+    if velocity_dim is None and len(state) % 2:
+        raise ValueError("odd state dimensions require an explicit velocity_dim")
+    width = velocity_dim if velocity_dim is not None else len(state) // 2
+    if width <= 0 or width >= len(state):
         raise ValueError(
-            "velocity-derived representations require an even state dimension"
+            "velocity_dim must be positive and smaller than state dimension"
         )
-    midpoint = len(state) // 2
-    return next_state[midpoint:] - state[midpoint:]
+    return next_state[-width:] - state[-width:]
 
 
 def validate_adjacent(previous: TransitionRecord, current: TransitionRecord) -> None:
@@ -55,6 +57,7 @@ def derive_target(
     record: TransitionRecord,
     mode: RepresentationMode | str,
     previous: TransitionRecord | None = None,
+    velocity_dim: int | None = None,
 ) -> tuple[float, ...]:
     """Derive a deterministic physical target without oracle metadata."""
 
@@ -65,18 +68,23 @@ def derive_target(
     if mode == "delta":
         target = delta
     elif mode == "position_delta":
-        if len(state) % 2:
+        width = velocity_dim if velocity_dim is not None else len(state) // 2
+        if velocity_dim is None and len(state) % 2:
+            raise ValueError("odd state dimensions require an explicit velocity_dim")
+        if width <= 0 or width >= len(state):
             raise ValueError(
-                "position/velocity representations require an even state dimension"
+                "velocity_dim must be positive and smaller than state dimension"
             )
-        target = delta[: len(state) // 2]
+        target = delta[:-width]
     elif mode == "velocity_delta":
-        target = _velocity_delta(record)
+        target = _velocity_delta(record, velocity_dim)
     else:
         if previous is None:
             raise ValueError("second_difference requires a previous record")
         validate_adjacent(previous, record)
-        target = _velocity_delta(record) - _velocity_delta(previous)
+        target = _velocity_delta(record, velocity_dim) - _velocity_delta(
+            previous, velocity_dim
+        )
     if not np.isfinite(target).all():
         raise ValueError("derived target must contain finite values")
     return tuple(float(value) for value in target)
