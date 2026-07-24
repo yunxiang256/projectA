@@ -10,6 +10,7 @@ from typing import Any, cast
 import jax
 import jax.numpy as jnp
 import ninjax as nj
+from jax import core as jax_core
 
 
 @dataclass(frozen=True)
@@ -35,14 +36,29 @@ class ShiftSensitiveConfig:
             ("physics_weight", self.physics_weight),
             ("multi_step_weight", self.multi_step_weight),
         ):
-            if not math.isfinite(value) or value < 0:
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int | float)
+                or not math.isfinite(float(value))
+                or value < 0
+            ):
                 raise ValueError(f"{name} must be non-negative and finite")
-        if self.hidden_dim <= 0:
+        if (
+            isinstance(self.hidden_dim, bool)
+            or not isinstance(self.hidden_dim, int)
+            or self.hidden_dim <= 0
+        ):
             raise ValueError("hidden_dim must be positive")
-        if self.rank < 0:
+        if (
+            isinstance(self.rank, bool)
+            or not isinstance(self.rank, int)
+            or self.rank < 0
+        ):
             raise ValueError("rank must be non-negative")
         if (
-            not math.isfinite(self.normalization_epsilon)
+            isinstance(self.normalization_epsilon, bool)
+            or not isinstance(self.normalization_epsilon, int | float)
+            or not math.isfinite(float(self.normalization_epsilon))
             or self.normalization_epsilon <= 0
         ):
             raise ValueError("normalization_epsilon must be positive and finite")
@@ -197,7 +213,9 @@ def masked_huber_mean(
         scale = jnp.asarray(scale, dtype=prediction.dtype)
         if scale.shape != (prediction.shape[-1],):
             raise ValueError("scale must match the feature dimension")
-        if not bool(jnp.all(jnp.isfinite(scale))) or bool(jnp.any(scale <= 0)):
+        if not isinstance(scale, jax_core.Tracer) and (
+            not bool(jnp.all(jnp.isfinite(scale))) or bool(jnp.any(scale <= 0))
+        ):
             raise ValueError("scale must be finite and positive")
     normalized = (prediction - target) / jax.lax.stop_gradient(scale)
     values = huber_loss(normalized, jnp.zeros_like(normalized))
@@ -249,8 +267,9 @@ def physics_anchor_targets(obs: Mapping[str, Any]) -> jax.Array:
         raise ValueError("position and velocity targets need batch and time")
     if position.shape[:2] != velocity.shape[:2]:
         raise ValueError("position and velocity target shapes must match")
-    if not bool(jnp.all(jnp.isfinite(position))) or not bool(
-        jnp.all(jnp.isfinite(velocity))
+    if not isinstance(position, jax_core.Tracer) and (
+        not bool(jnp.all(jnp.isfinite(position)))
+        or not bool(jnp.all(jnp.isfinite(velocity)))
     ):
         raise ValueError("physics targets must be finite")
     position = position.reshape((*position.shape[:2], -1))

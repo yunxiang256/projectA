@@ -104,6 +104,22 @@ def test_masked_huber_mean_handles_empty_and_scaled_masks() -> None:
     assert float(masked_huber_mean(prediction, target, jnp.zeros((2,)), scale)) == 0.0
 
 
+
+def test_masked_huber_mean_and_physics_targets_are_jit_compatible() -> None:
+    def compute(values):
+        scale = robust_scale(values, 1e-3)
+        return masked_huber_mean(values, jnp.zeros_like(values), jnp.ones((2,)), scale)
+
+    result = jax.jit(compute)(jnp.ones((2, 3), jnp.float32))
+    assert bool(jnp.isfinite(result))
+    obs = {
+        "position": jnp.zeros((1, 2, 1), jnp.float32),
+        "velocity": jnp.ones((1, 2, 1), jnp.float32),
+    }
+    anchored = jax.jit(physics_anchor_targets)(obs)
+    assert anchored.shape == (1, 2, 2)
+
+
 def test_unroll_transition_recursively_uses_predicted_feature() -> None:
     class Increment:
         def __call__(self, posterior, action):
