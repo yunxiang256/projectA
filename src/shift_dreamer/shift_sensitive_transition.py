@@ -211,8 +211,12 @@ def masked_huber_mean(
         scale = jnp.ones((prediction.shape[-1],), prediction.dtype)
     else:
         scale = jnp.asarray(scale, dtype=prediction.dtype)
-        if scale.shape != (prediction.shape[-1],):
-            raise ValueError("scale must match the feature dimension")
+        if scale.shape == (prediction.shape[-1],):
+            scale = scale.reshape(
+                (1,) * (prediction.ndim - 2) + (prediction.shape[-1],)
+            )
+        elif scale.shape != prediction.shape[1:]:
+            raise ValueError("scale must match the trailing feature dimensions")
         if not isinstance(scale, jax_core.Tracer) and (
             not bool(jnp.all(jnp.isfinite(scale))) or bool(jnp.any(scale <= 0))
         ):
@@ -220,7 +224,8 @@ def masked_huber_mean(
     normalized = (prediction - target) / jax.lax.stop_gradient(scale)
     values = huber_loss(normalized, jnp.zeros_like(normalized))
     weights = mask.reshape((-1,) + (1,) * (values.ndim - 1))
-    denominator = jnp.maximum(jnp.sum(mask), 1.0) * values.shape[-1]
+    feature_volume = math.prod(values.shape[1:])
+    denominator = jnp.maximum(jnp.sum(mask), 1.0) * feature_volume
     result = jnp.sum(values * weights) / denominator
     return jnp.where(jnp.sum(mask) > 0, result, jnp.asarray(0.0, prediction.dtype))
 

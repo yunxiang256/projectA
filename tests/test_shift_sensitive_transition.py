@@ -103,6 +103,16 @@ def test_masked_huber_mean_handles_empty_and_scaled_masks() -> None:
     ) == pytest.approx(0.25)
     assert float(masked_huber_mean(prediction, target, jnp.zeros((2,)), scale)) == 0.0
 
+def test_masked_huber_mean_supports_rank_three_feature_broadcasting() -> None:
+    prediction = jnp.ones((2, 2, 2), jnp.float32)
+    target = jnp.zeros_like(prediction)
+    mask = jnp.asarray([1.0, 0.0], jnp.float32)
+    scale = jnp.ones((2, 2), jnp.float32)
+
+    assert float(masked_huber_mean(prediction, target, mask, scale)) == pytest.approx(
+        0.5
+    )
+
 
 
 def test_masked_huber_mean_and_physics_targets_are_jit_compatible() -> None:
@@ -118,6 +128,17 @@ def test_masked_huber_mean_and_physics_targets_are_jit_compatible() -> None:
     }
     anchored = jax.jit(physics_anchor_targets)(obs)
     assert anchored.shape == (1, 2, 2)
+
+
+
+def test_masked_huber_mean_normalizes_full_rank_three_feature_volume() -> None:
+    prediction = jnp.ones((2, 2, 2), jnp.float32)
+    target = jnp.zeros_like(prediction)
+    scale = jnp.ones((2, 2), jnp.float32)
+    value = masked_huber_mean(
+        prediction, target, jnp.asarray([1.0, 0.0]), scale
+    )
+    assert float(value) == pytest.approx(0.5)
 
 
 def test_unroll_transition_recursively_uses_predicted_feature() -> None:
