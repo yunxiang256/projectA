@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 
 from shift_dreamer.transition_probe import (
+    KNNTransitionProbe,
+    KNNTransitionProbeConfig,
     TransitionProbe,
     TransitionProbeConfig,
     load_transition_records,
@@ -90,3 +92,71 @@ def test_loader_rejects_non_monotonic_oracle_free_records(tmp_path: Path) -> Non
 
     with pytest.raises(ValueError, match="monotonic"):
         load_transition_records(path)
+
+
+
+def test_knn_probe_detects_nonlinear_transition_shift() -> None:
+    records = tuple(
+        record(
+            i,
+            [x / 2.0],
+            [float(i % 2)],
+            [(x / 2.0) ** 2 + 0.5 * (i % 2)],
+        )
+        for i, x in enumerate(range(-12, 13))
+    )
+    probe = KNNTransitionProbe(KNNTransitionProbeConfig(k=3))
+    probe.fit(records)
+
+    normal = probe.score(record(30, [1.25], [0.0], [1.25**2]))
+    shifted = probe.score(record(31, [1.25], [0.0], [1.25**2 + 5.0]))
+
+    assert normal < 100.0
+    assert shifted > normal * 10.0
+
+
+def test_knn_probe_rejects_invalid_k() -> None:
+    with pytest.raises(ValueError, match="k"):
+        KNNTransitionProbeConfig(k=0)
+
+
+def test_knn_probe_supports_delta_target() -> None:
+    records = tuple(
+        record(i, [float(i % 6)], [0.0], [float(i % 6) + 1.0])
+        for i in range(18)
+    )
+    probe = KNNTransitionProbe(
+        KNNTransitionProbeConfig(k=3, target="delta")
+    )
+    probe.fit(records)
+
+    normal = probe.score(record(20, [2.0], [0.0], [3.0]))
+    shifted = probe.score(record(21, [2.0], [0.0], [8.0]))
+
+    assert normal < 10.0
+    assert shifted > normal * 10.0
+
+
+def test_knn_probe_rejects_invalid_target() -> None:
+    with pytest.raises(ValueError, match="target"):
+        KNNTransitionProbeConfig(target="reward")
+
+
+def test_knn_probe_calibration_uses_independent_scores() -> None:
+    records = tuple(
+        record(i, [float(i)], [0.0], [float(i + 1)])
+        for i in range(12)
+    )
+    calibration = tuple(
+        record(i, [float(i) + 0.1], [0.0], [float(i) + 1.1])
+        for i in range(12, 20)
+    )
+    probe = KNNTransitionProbe(KNNTransitionProbeConfig(k=3))
+    probe.fit(records)
+
+    threshold = probe.calibration_threshold(calibration, quantile=0.9)
+
+    assert threshold > 0.0
+    assert threshold == pytest.approx(
+        max(probe.score(item) for item in calibration)
+    )

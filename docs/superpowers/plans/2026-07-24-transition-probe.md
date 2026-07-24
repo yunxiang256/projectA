@@ -78,3 +78,20 @@
 - [ ] Record hashes, AUROC, false alarms, delay, and decision.
 - [ ] Run full pytest, Ruff, compileall, and upstream manifest verification.
 - [ ] Commit `docs: record transition probe gate result`.
+
+
+
+### Task 5: Extend the probe with non-parametric delta dynamics
+
+**Files:**
+- Modify: src/shift_dreamer/transition_probe.py
+- Modify: tools/evaluate_transition_probe.py
+- Test: tests/test_transition_probe.py
+- Test: tests/tools/test_evaluate_transition_probe.py
+
+- [x] Add deterministic kNN transition residual scoring with strict schema checks.
+- [x] Add delta = next_state - state target mode without changing affine/default behavior.
+- [x] Add independent calibration artifact and conservative conformal threshold.
+- [x] Validate on mass, gravity, actuator-gain, and friction artifacts.
+- [x] Run full pytest, Ruff, compileall, and upstream preflight.
+- [ ] Resolve long-horizon cross-seed false alarms before Dreamer integration.

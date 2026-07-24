@@ -104,3 +104,34 @@ stationary control and a held-out factor. Any detector change must first pass
 the independent AUROC/false-alarm/delay gate before router, replay, adapter,
 or uncertainty experiments are expanded.
 
+
+
+## Transition-probe follow-up (2026-07-24)
+
+The independent oracle-free probe was extended with a deterministic kNN
+transition model. It supports two targets: absolute next_state (legacy) and
+action-conditioned delta = next_state - state. The delta target is the
+research configuration because it reduces false separability caused by policy
+state-distribution drift. Thresholds are computed from a held-out stationary
+calibration split using a conservative conformal rank; shift labels are read
+only by the evaluator.
+
+For each held-out factor, the probe was fit on steps 0--899 and calibrated on
+steps 900--999 of the same trajectory. With k=3, persistence=3, and quantile
+0.999, the short 3,000-step artifacts produced:
+
+| Factor | AUROC | False alarms / 10k | Delay | Result |
+| --- | ---: | ---: | ---: | --- |
+| mass x3 | 0.9261 | 0.0 | 319 | provisional pass |
+| gravity x1.5 | 0.9581 | 0.0 | 382 | provisional pass |
+| actuator gain x0.5 | 0.9188 | 0.0 | 334 | provisional pass |
+| friction x3 | 0.9536 | 0.0 | 350 | provisional pass |
+
+This is a same-trajectory diagnostic, not a final detector gate. Three
+independent 3,000-step stationary seeds exposed long-horizon false alarms
+(approximately 53--934 per 10k for the static split calibration, depending on
+seed and k). Therefore the probe is NOT yet approved for Dreamer integration.
+The remaining blocker is long-horizon, cross-seed calibration under
+policy-induced state drift. The paper matrix remains blocked until an online
+reference-set/conformal-CUSUM design passes the same AUROC, false-alarm, and
+delay criteria on held-out stationary seeds.
