@@ -40,6 +40,15 @@ def make_shift_sensitive_agent_class(
     """Create a base Agent subclass with an optional train-only auxiliary loss."""
 
     class ShiftSensitiveAgent(base_agent):
+        @property
+        def policy_keys(self) -> str:
+            if not config.enabled:
+                try:
+                    return super().policy_keys
+                except AttributeError:
+                    return r"^(enc|dyn|dec|rew|pol)/"
+            return r"^(enc|dyn|dec|rew|pol|physics_anchor)/"
+
         def __init__(self, obs_space: Any, act_space: Any, agent_config: Any):
             super().__init__(obs_space, act_space, agent_config)
             if config.enabled:

@@ -11,6 +11,8 @@ import jax.numpy as jnp
 import ninjax as nj
 import numpy as np
 
+from shift_dreamer.shift_sensitive_transition import physics_anchor_targets
+
 RESIDUAL_KEYS = (
     "residual/dynamics",
     "residual/observation",
@@ -38,6 +40,7 @@ DISTRIBUTIONAL_LATENT_OUTPUT_KEYS = (
     "latent/prior_logits_next",
     "latent/posterior_logits_next",
 )
+DISTRIBUTIONAL_LATENT_SCALAR_OUTPUT_KEYS = ("latent/physics_error",)
 
 DETECTOR_SPACE_SPECS = {
     "detector/step": elements.Space(np.int64),
@@ -70,6 +73,26 @@ def feature_tensor(feat: Mapping[str, Any]) -> Any:
     stoch = jnp.asarray(feat["stoch"])
     stoch = stoch.reshape((*stoch.shape[:-2], -1))
     return jnp.concatenate([deter, stoch], -1)
+
+
+def physics_anchor_prediction_error(
+    module: Any, posterior: Any, action: Any, target: Any
+) -> Any:
+    """Return a finite per-environment physics prediction MSE."""
+    posterior = jnp.asarray(posterior)
+    action = jnp.asarray(action)
+    target = jnp.asarray(target)
+    if target.ndim != 2 or posterior.ndim != 2 or action.ndim != 2:
+        raise ValueError("physics anchor tensors must be batch-by-vector")
+    if (
+        posterior.shape[0] != target.shape[0]
+        or action.shape[0] != target.shape[0]
+    ):
+        raise ValueError("physics anchor batch shapes must match")
+    prediction = jnp.asarray(module(posterior, action, target.shape[-1]))
+    if prediction.shape != target.shape:
+        raise ValueError("physics anchor prediction shape mismatch")
+    return jnp.mean(jnp.square(prediction - target), axis=-1)
 
 
 def dynamics_residual(dyn: Any, feat: Mapping[str, Any]) -> Any:
@@ -226,6 +249,7 @@ def make_residual_agent_class(
                         "latent/posterior_logits_next": elements.Space(
                             np.float32, (stoch_dim, classes)
                         ),
+                        "latent/physics_error": elements.Space(np.float32),
                     }
                 )
             if include_adapter_spaces:
@@ -320,6 +344,17 @@ def make_residual_agent_class(
                         "latent/posterior_logits_next": posterior_logits,
                     }
                 )
+                anchor = getattr(self, "physics_anchor", None)
+                if anchor is not None and "position" in obs and "velocity" in obs:
+                    targets = physics_anchor_targets(obs)
+                    latent_outputs["latent/physics_error"] = (
+                        physics_anchor_prediction_error(
+                            anchor,
+                            feature_tensor(feat),
+                            jnp.concatenate(action_parts, -1),
+                            targets,
+                        )
+                    )
             finite = elements.tree.flatdict(
                 jax.tree.map(
                     lambda value: jnp.isfinite(value).all(range(1, value.ndim)),

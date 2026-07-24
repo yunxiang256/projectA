@@ -22,6 +22,7 @@ from shift_dreamer.latent_transition import (
 )
 from shift_dreamer.online_residuals import (
     DISTRIBUTIONAL_LATENT_OUTPUT_KEYS,
+    DISTRIBUTIONAL_LATENT_SCALAR_OUTPUT_KEYS,
     LATENT_OUTPUT_KEYS,
     LATENT_SCALAR_OUTPUT_KEYS,
     PRIOR_RESIDUAL_KEYS,
@@ -253,6 +254,13 @@ class DetectingAgent:
                             for row in distributional_values[
                                 "latent/posterior_logits_next"
                             ][index]
+                        ),
+                        physics_error=(
+                            float(
+                                distributional_values["latent/physics_error"][index]
+                            )
+                            if "latent/physics_error" in distributional_values
+                            else None
                         ),
                     )
                 )
@@ -521,6 +529,18 @@ class DetectingAgent:
             if not np.isfinite(value).all():
                 raise ValueError(f"non-finite distributional latent output: {key}")
             values[key] = value
+        for key in DISTRIBUTIONAL_LATENT_SCALAR_OUTPUT_KEYS:
+            if key in outputs:
+                value = np.asarray(outputs[key], dtype=np.float32)
+                if value.shape != (batch_size,):
+                    raise ValueError(
+                        "distributional latent scalar outputs must be batch scalars"
+                    )
+                if not np.isfinite(value).all():
+                    raise ValueError(
+                        f"non-finite distributional latent output: {key}"
+                    )
+                values[key] = value
         deter_dims = {
             len(values["latent/posterior_deter"][0]),
             len(values["latent/prior_deter_next"][0]),

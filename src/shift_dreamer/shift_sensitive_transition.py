@@ -311,6 +311,15 @@ def physics_anchor_targets(obs: Mapping[str, Any]) -> jax.Array:
     velocity = jnp.asarray(obs["velocity"])
     if position.ndim < 2 or velocity.ndim < 2:
         raise ValueError("position and velocity targets need batch and time")
+    if position.ndim == 2 and velocity.ndim == 2:
+        if position.shape[0] != velocity.shape[0]:
+            raise ValueError("position and velocity target batches must match")
+        if not isinstance(position, jax_core.Tracer) and (
+            not bool(jnp.all(jnp.isfinite(position)))
+            or not bool(jnp.all(jnp.isfinite(velocity)))
+        ):
+            raise ValueError("physics targets must be finite")
+        return jnp.concatenate((position, velocity), axis=-1)
     if position.shape[:2] != velocity.shape[:2]:
         raise ValueError("position and velocity target shapes must match")
     if not isinstance(position, jax_core.Tracer) and (

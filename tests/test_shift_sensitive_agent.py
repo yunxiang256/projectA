@@ -54,6 +54,7 @@ def test_disabled_wrapper_preserves_loss_payload_and_modules() -> None:
     assert result[0] == 2.0
     assert result[1][2]["losses"] == {"base": jnp.asarray(2.0)}
     assert instance.modules == []
+    assert instance.policy_keys == r"^(enc|dyn|dec|rew|pol)/"
 
 
 def test_enabled_wrapper_adds_losses_without_changing_policy() -> None:
@@ -72,6 +73,7 @@ def test_enabled_wrapper_adds_losses_without_changing_policy() -> None:
     instance.physics_anchor = FakePhysicsAnchorModule()
     total, payload = instance.loss(object(), first, actions, False)
 
+    assert "physics_anchor" in instance.policy_keys
     assert float(total) >= 2.0
     assert "shift_transition" in payload[2]["losses"]
     assert "shift_delta" in payload[2]["losses"]
