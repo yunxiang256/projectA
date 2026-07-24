@@ -22,6 +22,8 @@ class ShiftSensitiveConfig:
     rank: int = 0
 
     def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ValueError("enabled must be a boolean")
         if self.transition_weight < 0:
             raise ValueError("transition_weight must be non-negative")
         if self.delta_weight < 0:

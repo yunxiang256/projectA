@@ -12,6 +12,7 @@ from shift_dreamer.benchmark.entrypoint import (
     patch_upstream_make_replay,
     router_config_from_file,
     shadow_config_from_file,
+    shift_sensitive_config_from_file,
 )
 from shift_dreamer.benchmark.schedule import (
     abrupt_schedule,
@@ -22,6 +23,7 @@ from shift_dreamer.detecting_agent import DetectingAgent
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.router import RouterConfig
 from shift_dreamer.shadow_reference import ShadowConfig
+from shift_dreamer.shift_sensitive_transition import ShiftSensitiveConfig
 
 
 class FakeDMC:
@@ -188,6 +190,56 @@ def test_router_config_file_is_exact_and_runtime_top_k_is_bounded(
     path.write_text(json.dumps(raw), encoding="utf-8")
     with pytest.raises(ValueError, match="at most two"):
         router_config_from_file(path)
+
+
+def test_shift_sensitive_config_file_is_exact(tmp_path: Path) -> None:
+    path = tmp_path / "shift_sensitive.json"
+    raw = {
+        "enabled": True,
+        "transition_weight": 0.1,
+        "delta_weight": 0.05,
+        "hidden_dim": 16,
+        "rank": 4,
+    }
+    path.write_text(json.dumps(raw), encoding="utf-8")
+
+    assert shift_sensitive_config_from_file(path) == ShiftSensitiveConfig(**raw)
+
+    path.write_text(json.dumps({**raw, "unknown": 1}), encoding="utf-8")
+    with pytest.raises(ValueError, match="shift-sensitive config"):
+        shift_sensitive_config_from_file(path)
+
+    path.write_text(json.dumps({**raw, "enabled": "false"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="enabled"):
+        shift_sensitive_config_from_file(path)
+
+    path.write_text(json.dumps({**raw, "enabled": 1}), encoding="utf-8")
+    with pytest.raises(ValueError, match="enabled"):
+        shift_sensitive_config_from_file(path)
+
+
+def test_patch_upstream_make_agent_enables_shift_sensitive_wrapper(
+    tmp_path: Path,
+) -> None:
+    original_class = type("OriginalAgent", (), {})
+    agent_module = SimpleNamespace(Agent=original_class)
+    seen = {}
+
+    def make_agent(_config):
+        seen["class"] = agent_module.Agent
+        return object()
+
+    module = SimpleNamespace(make_agent=make_agent)
+    patch_upstream_make_agent(
+        module,
+        agent_module,
+        DetectorConfig(),
+        tmp_path / "events.jsonl",
+        shift_sensitive_config=ShiftSensitiveConfig(enabled=True),
+    )
+    module.make_agent(SimpleNamespace(random_agent=False))
+
+    assert "ShiftSensitive" in seen["class"].__name__
 
 
 def test_patch_upstream_make_replay_wraps_train_only() -> None:

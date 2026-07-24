@@ -18,6 +18,8 @@ from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.online_residuals import make_residual_agent_class
 from shift_dreamer.router import RouterConfig
 from shift_dreamer.shadow_reference import ShadowConfig
+from shift_dreamer.shift_sensitive_agent import make_shift_sensitive_agent_class
+from shift_dreamer.shift_sensitive_transition import ShiftSensitiveConfig
 from shift_dreamer.trainable_adapter import TrainableAdapterConfig
 from shift_dreamer.trainable_agent import make_trainable_agent_class
 from shift_dreamer.upstream import require_verified_upstream
@@ -55,6 +57,13 @@ ROUTER_CONFIG_FIELDS = (
     "rank",
     "novelty_threshold",
     "temperature",
+)
+SHIFT_SENSITIVE_CONFIG_FIELDS = (
+    "enabled",
+    "transition_weight",
+    "delta_weight",
+    "hidden_dim",
+    "rank",
 )
 
 
@@ -114,6 +123,16 @@ def router_config_from_file(path: Path) -> RouterConfig:
     return config
 
 
+def shift_sensitive_config_from_file(path: Path) -> ShiftSensitiveConfig:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or set(raw) != set(SHIFT_SENSITIVE_CONFIG_FIELDS):
+        raise ValueError(
+            "shift-sensitive config must contain exactly: "
+            + ", ".join(SHIFT_SENSITIVE_CONFIG_FIELDS)
+        )
+    return ShiftSensitiveConfig(**raw)
+
+
 def patch_upstream_make_replay(
     module: Any,
     max_attempts: int = 32,
@@ -149,6 +168,7 @@ def patch_upstream_make_agent(
     adapter_config: TrainableAdapterConfig | None = None,
     shadow_config: ShadowConfig | None = None,
     latent_artifact_dir: Path | None = None,
+    shift_sensitive_config: ShiftSensitiveConfig | None = None,
 ) -> None:
     original_make_agent = module.make_agent
     original_agent_class = agent_module.Agent
@@ -174,6 +194,10 @@ def patch_upstream_make_agent(
             rssm_module = importlib.import_module("dreamerv3.rssm")
             selected_class = make_trainable_agent_class(
                 residual_agent_class, rssm_module, trainable_config
+            )
+        if shift_sensitive_config is not None and shift_sensitive_config.enabled:
+            selected_class = make_shift_sensitive_agent_class(
+                selected_class, shift_sensitive_config
             )
         agent_module.Agent = selected_class
         try:
@@ -204,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--detector-config", type=Path)
     parser.add_argument("--shadow-config", type=Path)
     parser.add_argument("--latent-artifact-dir", type=Path)
+    parser.add_argument("--shift-sensitive-config", type=Path)
     parser.add_argument("--adapter-config", type=Path)
     parser.add_argument("--trainable-adapters", action="store_true")
     parser.add_argument("--boundary-replay", action="store_true")
@@ -220,6 +245,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("shadow reference requires --detector-config")
     if args.latent_artifact_dir is not None and args.detector_config is None:
         parser.error("latent artifact export requires --detector-config")
+    if args.shift_sensitive_config is not None and args.detector_config is None:
+        parser.error("shift-sensitive config requires --detector-config")
     upstream = args.upstream.resolve()
     require_verified_upstream(upstream)
     schedule_config = json.loads(args.schedule.read_text(encoding="utf-8"))
@@ -230,6 +257,11 @@ def main(argv: list[str] | None = None) -> int:
     patch_upstream_make_env(module, schedule, run_dir)
     if args.detector_config is not None:
         detector_config = detector_config_from_file(args.detector_config.resolve())
+        shift_sensitive_config = (
+            shift_sensitive_config_from_file(args.shift_sensitive_config.resolve())
+            if args.shift_sensitive_config is not None
+            else None
+        )
         shadow_config = (
             shadow_config_from_file(args.shadow_config.resolve())
             if args.shadow_config is not None
@@ -255,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
                 if args.latent_artifact_dir is not None
                 else None
             ),
+            shift_sensitive_config=shift_sensitive_config,
         )
         if args.boundary_replay:
             patch_upstream_make_replay(
