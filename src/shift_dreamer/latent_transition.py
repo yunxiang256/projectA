@@ -28,6 +28,61 @@ class LatentTransitionRecord:
     continuation_error: float | None = None
 
 
+class LatentTransitionWriter:
+    """Append validated latent records to an oracle-free JSONL artifact."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.touch(exist_ok=False)
+        self._previous_step: int | None = None
+        self._closed = False
+
+    def write(self, record: LatentTransitionRecord) -> None:
+        if self._closed:
+            raise RuntimeError("latent transition writer is closed")
+        parsed = _parse(
+            {
+                "step": record.step,
+                "reset": False,
+                "posterior": list(record.posterior),
+                "action": list(record.action),
+                "prior_next": list(record.prior_next),
+                "posterior_next": list(record.posterior_next),
+                **(
+                    {"reward_error": record.reward_error}
+                    if record.reward_error is not None
+                    else {}
+                ),
+                **(
+                    {"continuation_error": record.continuation_error}
+                    if record.continuation_error is not None
+                    else {}
+                ),
+            },
+            self._previous_step,
+        )
+        payload = {
+            "step": parsed.step,
+            "reset": False,
+            "posterior": list(parsed.posterior),
+            "action": list(parsed.action),
+            "prior_next": list(parsed.prior_next),
+            "posterior_next": list(parsed.posterior_next),
+        }
+        if parsed.reward_error is not None:
+            payload["reward_error"] = parsed.reward_error
+        if parsed.continuation_error is not None:
+            payload["continuation_error"] = parsed.continuation_error
+        with self.path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+            stream.write("\n")
+        self._previous_step = parsed.step
+
+    def close(self) -> None:
+        self._closed = True
+
+
 def _vector(value: object, label: str) -> tuple[float, ...]:
     if not isinstance(value, list) or not value:
         raise ValueError(f"{label} must be a non-empty list")

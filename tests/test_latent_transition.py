@@ -5,6 +5,7 @@ import pytest
 
 from shift_dreamer.latent_transition import (
     LatentTransitionRecord,
+    LatentTransitionWriter,
     load_latent_records,
     transition_residual,
 )
@@ -74,3 +75,37 @@ def test_optional_scalar_residuals_are_validated(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="reward_error"):
         load_latent_records(path)
+
+
+def test_writer_round_trips_validated_records(tmp_path: Path) -> None:
+    path = tmp_path / "written.jsonl"
+    writer = LatentTransitionWriter(path)
+    writer.write(
+        LatentTransitionRecord(
+            step=0,
+            posterior=(0.1, 0.2),
+            action=(0.3,),
+            prior_next=(0.4, 0.5),
+            posterior_next=(0.7, 0.3),
+            reward_error=0.2,
+        )
+    )
+    writer.close()
+
+    records = load_latent_records(path)
+    assert records[0].reward_error == pytest.approx(0.2)
+
+
+def test_writer_rejects_non_monotonic_records(tmp_path: Path) -> None:
+    writer = LatentTransitionWriter(tmp_path / "written.jsonl")
+    item = LatentTransitionRecord(
+        step=1,
+        posterior=(0.1,),
+        action=(0.3,),
+        prior_next=(0.4,),
+        posterior_next=(0.7,),
+    )
+    writer.write(item)
+
+    with pytest.raises(ValueError, match="monotonic"):
+        writer.write(item)
