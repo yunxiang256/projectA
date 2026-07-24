@@ -41,6 +41,9 @@ SMOKE_PRETRAIN_STEPS = 1000
 SMOKE_EVAL_STEPS = 300
 SHIFT_STEP = 100
 SHIFT_SCALE = 1.5
+DETECTOR_WARMUP_STEPS = 100
+DETECTOR_MIN_DWELL = 50
+DETECTOR_COOLDOWN = 100
 
 
 def _write_report(protocol_path: Path, report_path: Path) -> Path:
@@ -124,7 +127,12 @@ def run_shift_sensitive_pilot(
     require_verified_upstream(upstream)
     output_root.mkdir(parents=True, exist_ok=True)
 
-    detector_config = DetectorConfig()
+    # Staged evals are short; leave a fixed pre-shift window for calibration.
+    detector_config = DetectorConfig(
+        warmup_steps=DETECTOR_WARMUP_STEPS,
+        min_dwell=DETECTOR_MIN_DWELL,
+        cooldown=DETECTOR_COOLDOWN,
+    )
     stationary = abrupt_schedule("mass", pretrain_steps + 1, 1.0)
     train_artifact_dir = output_root / "latent" / "train"
     pretrain_code, pretrain_dir = run_detector_shift(

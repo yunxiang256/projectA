@@ -49,6 +49,7 @@ def test_pilot_protocol_uses_one_checkpoint_for_all_eval_runs(
                 "seed": seed,
                 "steps": steps,
                 "schedule": schedule,
+                "detector_config": detector_config,
                 **kwargs,
             }
         )
@@ -95,6 +96,10 @@ def test_pilot_protocol_uses_one_checkpoint_for_all_eval_runs(
         "normalization_epsilon": 0.001,
     }
     assert len(calls) == 4
+    detector_config = calls[0]["detector_config"]
+    assert detector_config.warmup_steps == 100
+    assert detector_config.min_dwell == 50
+    assert detector_config.cooldown == 100
     eval_calls = calls[1:]
     checkpoints = {str(call["from_checkpoint"]) for call in eval_calls}
     assert len(checkpoints) == 1

@@ -59,3 +59,16 @@ four latent artifacts passed strict validation and upstream verification.
 The 5,000-step full pilot was deliberately not launched because the staged
 smoke failed the preregistered AUROC and boundary-detection criteria. This is
 evidence for the representation iteration, not a publication or Gate 1 claim.
+
+## Detector warmup correction (2026-07-24)
+
+Root-cause analysis found that the default Page-CUSUM warmup (`5000`) exceeded
+the staged evaluation horizon, so the detector could not arm. The staged pilot
+now uses a declared `warmup_steps=100`, `min_dwell=50`, and `cooldown=100`
+without changing global detector defaults. The corrected smoke used digest
+`27c7fa30d4b1` and produced no pre-shift false alarm; the Page-CUSUM detected
+the mass shift at step `226` (delay `126`).
+
+The corrected latent evaluator remains below the representation gate:
+AUROC `0.6263819095`, no latent boundary, overall **NOT_READY**. The detector
+plumbing is therefore validated, but the representation is not yet publishable.
