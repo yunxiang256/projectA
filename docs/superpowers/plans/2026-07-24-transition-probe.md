@@ -95,3 +95,19 @@
 - [x] Validate on mass, gravity, actuator-gain, and friction artifacts.
 - [x] Run full pytest, Ruff, compileall, and upstream preflight.
 - [ ] Resolve long-horizon cross-seed false alarms before Dreamer integration.
+
+
+
+### Task 6: Online reference-set conformal CUSUM
+
+**Files:**
+- Create: src/shift_dreamer/online_conformal.py
+- Create: tools/evaluate_online_transition_probe.py
+- Test: tests/test_online_conformal.py
+- Test: tests/tools/test_evaluate_online_transition_probe.py
+
+- [ ] Write failing tests for conservative p-values, reference-freeze behavior, and boundary emission.
+- [ ] Implement bounded reference updates and Page-CUSUM state transitions.
+- [ ] Implement streaming evaluator with hidden labels only in the evaluator.
+- [ ] Validate on four shifts and three stationary seeds.
+- [ ] Keep Dreamer integration blocked until all hard-gate metrics pass.
