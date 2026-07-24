@@ -189,6 +189,7 @@ class KNNTransitionProbeConfig:
 
     k: int = 8
     target: str = "next_state"
+    reference_capacity: int = 4096
     feature_scale_floor: float = 1e-3
     residual_scale_floor: float = 1e-4
 
@@ -197,6 +198,8 @@ class KNNTransitionProbeConfig:
             raise ValueError("k must be positive")
         if self.target not in {"next_state", "delta"}:
             raise ValueError("target must be next_state or delta")
+        if self.reference_capacity <= 0:
+            raise ValueError("reference_capacity must be positive")
         if (
             not math.isfinite(self.feature_scale_floor)
             or self.feature_scale_floor <= 0
@@ -307,6 +310,53 @@ class KNNTransitionProbe:
         self._residual_scale = residual_scale
         self._state_dim = state_dim
         self._action_dim = action_dim
+        if len(normalized) > self.config.reference_capacity:
+            self._features = normalized[-self.config.reference_capacity :]
+            self._targets = targets[-self.config.reference_capacity :]
+
+    @property
+    def reference_size(self) -> int:
+        if self._features is None:
+            raise RuntimeError("transition probe is not fitted")
+        return len(self._features)
+
+    def add_reference(
+        self,
+        record: TransitionRecord | dict[str, Any],
+        *,
+        capacity: int | None = None,
+    ) -> None:
+        if (
+            self._features is None
+            or self._targets is None
+            or self._feature_scale is None
+        ):
+            raise RuntimeError("transition probe is not fitted")
+        parsed = (
+            _parse_record(record, None)
+            if isinstance(record, dict)
+            else record
+        )
+        if (
+            len(parsed.state) != self._state_dim
+            or len(parsed.action) != self._action_dim
+            or len(parsed.next_state) != self._state_dim
+        ):
+            raise ValueError("transition dimensions do not match fitted probe")
+        feature = np.asarray(
+            [*parsed.state, *parsed.action], dtype=np.float64
+        ) / self._feature_scale
+        target = np.asarray(parsed.next_state, dtype=np.float64)
+        if self.config.target == "delta":
+            target = target - np.asarray(parsed.state, dtype=np.float64)
+        self._features = np.vstack((self._features, feature))
+        self._targets = np.vstack((self._targets, target))
+        max_size = capacity or self.config.reference_capacity
+        if max_size <= 0:
+            raise ValueError("capacity must be positive")
+        if len(self._features) > max_size:
+            self._features = self._features[-max_size:]
+            self._targets = self._targets[-max_size:]
 
     def _prediction(
         self, state: tuple[float, ...], action: tuple[float, ...]

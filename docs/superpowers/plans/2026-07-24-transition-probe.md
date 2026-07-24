@@ -111,3 +111,16 @@
 - [ ] Implement streaming evaluator with hidden labels only in the evaluator.
 - [ ] Validate on four shifts and three stationary seeds.
 - [ ] Keep Dreamer integration blocked until all hard-gate metrics pass.
+
+
+
+### Task 6 result
+
+- [x] Online conformal p-values and Page-CUSUM state transitions implemented.
+- [x] Bounded reference updates freeze while suspicious evidence accumulates.
+- [x] Streaming evaluator corrected to start after calibration.
+- [x] Targeted tests and real artifact evaluation completed.
+- [x] Pyright restored in the shift-dreamer environment with the domestic
+      PyPI mirror and nodejs-wheel-binaries.
+- [ ] Hard gate remains blocked: stationary false alarms and mass/actuator
+      AUROC do not satisfy the thresholds.

@@ -135,3 +135,33 @@ The remaining blocker is long-horizon, cross-seed calibration under
 policy-induced state drift. The paper matrix remains blocked until an online
 reference-set/conformal-CUSUM design passes the same AUROC, false-alarm, and
 delay criteria on held-out stationary seeds.
+
+
+
+## Online conformal-CUSUM follow-up (2026-07-24)
+
+The online reference-set and conformal-CUSUM implementation was evaluated
+with the corrected streaming protocol: records at or before the last
+calibration step are excluded from online alarms. This removed calibration
+interval artifacts, but the independent stationary controls still failed the
+hard gate.
+
+Using k=3, delta target, drift=1, threshold=50, persistence=1:
+
+| Evaluation | AUROC | False alarms / 10k | Delay | Result |
+| --- | ---: | ---: | ---: | --- |
+| mass x3 | 0.7289 | 0.0 on shift pre-window | 182 | fail AUROC |
+| gravity x1.5 | 0.9573 | 0.0 on shift pre-window | 263 | fail stationary controls |
+| actuator gain x0.5 | 0.8193 | 0.0 on shift pre-window | 357 | fail AUROC |
+| friction x3 | 0.9143 | 0.0 on shift pre-window | 360 | fail stationary controls |
+| stationary seed 0 | -- | 305.5 | -- | fail |
+| stationary seed 1 | -- | 70.1 | -- | fail |
+| stationary seed 2 | -- | 125.2 | -- | fail |
+
+The online reference updates reduce some policy drift but also absorb
+shift-sensitive transitions, lowering mass and actuator-gain AUROC. The
+conformal-CUSUM component is therefore retained as a measured baseline and
+not connected to Dreamer. The next branch must use a more shift-specific
+representation (for example acceleration/force channels or a learned
+action-conditioned latent transition with a frozen reference) and repeat the
+same independent stationary protocol.
