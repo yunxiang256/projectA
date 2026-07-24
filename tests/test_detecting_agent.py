@@ -6,7 +6,13 @@ import pytest
 
 from shift_dreamer.detecting_agent import DetectingAgent
 from shift_dreamer.detector import DetectorConfig
-from shift_dreamer.online_residuals import PRIOR_RESIDUAL_KEYS, RESIDUAL_KEYS
+from shift_dreamer.latent_transition import load_latent_records
+from shift_dreamer.online_residuals import (
+    LATENT_OUTPUT_KEYS,
+    LATENT_SCALAR_OUTPUT_KEYS,
+    PRIOR_RESIDUAL_KEYS,
+    RESIDUAL_KEYS,
+)
 from shift_dreamer.router import RouterConfig
 
 
@@ -110,6 +116,46 @@ def test_facade_tracks_independent_boundaries_and_preserves_regime_on_reset(
         forbidden in json.dumps(records)
         for forbidden in ("oracle", "factor", "scale", "schedule")
     )
+
+
+
+def test_facade_latent_artifact_preserves_vectors_and_optional_reward(
+    tmp_path: Path,
+) -> None:
+    inner = FakeInnerAgent()
+    latent = {
+        "latent/posterior": np.array([[0.1, 0.2]], np.float32),
+        "latent/action": np.array([[0.3]], np.float32),
+        "latent/prior_next": np.array([[0.4, 0.5]], np.float32),
+        "latent/posterior_next": np.array([[0.7, 0.3]], np.float32),
+        "latent/reward_error": np.array([0.2], np.float32),
+    }
+
+    def policy(carry, _obs, mode="train"):
+        del mode
+        return carry, {}, {
+            **{key: np.zeros(1, np.float32) for key in RESIDUAL_KEYS},
+            **{key: latent[key] for key in LATENT_OUTPUT_KEYS},
+            **{key: latent[key] for key in LATENT_SCALAR_OUTPUT_KEYS},
+        }
+
+    inner.policy = policy
+    facade = DetectingAgent(
+        inner,
+        config(),
+        tmp_path / "events.jsonl",
+        latent_artifact_dir=tmp_path / "latent",
+    )
+    carry = facade.init_policy(1)
+    carry, _, _ = facade.policy(carry, observations([True]))
+    facade.policy(carry, observations([False]))
+    facade.close()
+
+    records = load_latent_records(tmp_path / "latent" / "env000-instance000.jsonl")
+    assert [record.step for record in records] == [0]
+    assert records[0].posterior == pytest.approx((0.1, 0.2))
+    assert records[0].action == pytest.approx((0.3,))
+    assert records[0].reward_error == pytest.approx(0.2)
 
 
 def test_facade_checkpoint_round_trip_restores_detector_state(tmp_path: Path) -> None:
