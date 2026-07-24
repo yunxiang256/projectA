@@ -5,13 +5,19 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
+import jax
 import jax.numpy as jnp
 
 from shift_dreamer.shift_sensitive_transition import (
+    PhysicsAnchor,
     ShiftSensitiveConfig,
     ShiftSensitiveTransition,
     auxiliary_losses,
+    masked_huber_mean,
+    physics_anchor_loss,
+    physics_anchor_targets,
     transition_feature,
+    unroll_transition,
 )
 
 
@@ -40,7 +46,14 @@ def make_shift_sensitive_agent_class(
                 self.shift_sensitive = cast(
                     Any, ShiftSensitiveTransition
                 )(config, name="shift_sensitive")
-                self.modules = [*self.modules, self.shift_sensitive]
+                self.physics_anchor = cast(Any, PhysicsAnchor)(
+                    config, name="physics_anchor"
+                )
+                self.modules = [
+                    *self.modules,
+                    self.shift_sensitive,
+                    self.physics_anchor,
+                ]
                 self.opt.modules = self.modules
 
         def loss(
@@ -76,20 +89,95 @@ def make_shift_sensitive_agent_class(
             )
             transition_loss = losses["transition"]
             delta_loss = losses["delta"]
+            target_features = jax.lax.stop_gradient(features)
+            multi_step_loss = jnp.asarray(0.0, dtype=features.dtype)
+            multi_count = 0
+            for horizon in config.horizons:
+                if horizon == 1:
+                    continue
+                starts = features.shape[1] - horizon
+                if starts <= 0:
+                    continue
+                initial = features[:, :starts].reshape((-1, features.shape[-1]))
+                action_windows = jnp.stack(
+                    [
+                        actions[:, 1 + offset : 1 + offset + starts]
+                        for offset in range(horizon)
+                    ],
+                    axis=2,
+                )
+                action_windows = action_windows.reshape(
+                    (-1, horizon, actions.shape[-1])
+                )
+                predictions = unroll_transition(
+                    self.shift_sensitive, initial, action_windows, (horizon,)
+                )
+                target = target_features[:, horizon : horizon + starts].reshape(
+                    (-1, features.shape[-1])
+                )
+                boundary = jnp.stack(
+                    [
+                        jnp.asarray(
+                            obs["is_first"][:, 1 + offset : 1 + offset + starts]
+                        )
+                        for offset in range(horizon)
+                    ],
+                    axis=2,
+                )
+                horizon_mask = (~jnp.any(boundary, axis=2)).reshape((-1,))
+                # Use the recursively predicted terminal state for h>1.
+                prediction = predictions[horizon]
+                terminal_loss = masked_huber_mean(
+                    prediction, target, horizon_mask
+                )
+                multi_step_loss = multi_step_loss + terminal_loss
+                multi_count += 1
+            if multi_count:
+                multi_step_loss = multi_step_loss / multi_count
+
+            anchor_targets = physics_anchor_targets(obs)
+            if anchor_targets.shape[:2] != features.shape[:2]:
+                raise ValueError("physics target and repfeat time shapes must match")
+            position_shape = jnp.asarray(obs["position"]).shape[2:]
+            position_dim = 1
+            for size in position_shape:
+                position_dim *= int(size)
+            anchor_target = anchor_targets[:, 1:].reshape(
+                (-1, anchor_targets.shape[-1])
+            )
+            physics_total, physics_position, physics_velocity = physics_anchor_loss(
+                self.physics_anchor,
+                posterior,
+                action,
+                anchor_target,
+                mask,
+                config.normalization_epsilon,
+                position_dim,
+            )
             total = (
                 base_loss
                 + config.transition_weight * transition_loss
                 + config.delta_weight * delta_loss
+                + config.multi_step_weight * multi_step_loss
+                + config.physics_weight * physics_total
             )
             metrics = dict(metrics)
             metrics["loss/shift_transition"] = transition_loss
             metrics["loss/shift_delta"] = delta_loss
+            metrics["loss/shift_transition_multi"] = multi_step_loss
+            metrics["loss/shift_physics"] = physics_total
+            metrics["loss/shift_physics_position"] = physics_position
+            metrics["loss/shift_physics_velocity"] = physics_velocity
             outs = dict(outs)
             loss_outputs = dict(outs.get("losses", {}))
             loss_outputs.update(
                 {
                     "shift_transition": transition_loss,
                     "shift_delta": delta_loss,
+                    "shift_transition_multi": multi_step_loss,
+                    "shift_physics": physics_total,
+                    "shift_physics_position": physics_position,
+                    "shift_physics_velocity": physics_velocity,
                 }
             )
             outs["losses"] = loss_outputs

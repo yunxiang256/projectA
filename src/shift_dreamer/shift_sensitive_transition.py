@@ -170,6 +170,47 @@ class ShiftSensitiveTransition(nj.Module):
         return {"transition": output, "delta": output}
 
 
+class PhysicsAnchor(nj.Module):
+    """Train-only predictor for public position and velocity targets."""
+
+    def __init__(self, config: ShiftSensitiveConfig) -> None:
+        self.config = config
+
+    def _linear(self, inputs: jax.Array, name: str, output_dim: int) -> jax.Array:
+        input_dim = int(inputs.shape[-1])
+        scale = 1.0 / max(1.0, input_dim**0.5)
+        seed = cast(jax.Array, nj.seed())
+        kernel = self.value(
+            f"{name}/kernel",
+            lambda: jax.random.normal(seed, (input_dim, output_dim), inputs.dtype)
+            * scale,
+        )
+        bias = self.value(
+            f"{name}/bias", jnp.zeros, (output_dim,), inputs.dtype
+        )
+        return inputs @ kernel + bias
+
+    def __call__(
+        self,
+        posterior: jax.Array,
+        action: jax.Array,
+        output_dim: int,
+    ) -> jax.Array:
+        posterior = jnp.asarray(posterior)
+        action = jnp.asarray(action, dtype=posterior.dtype)
+        if posterior.ndim != 2 or action.ndim != 2:
+            raise ValueError("posterior and action must be batch-by-vector tensors")
+        if posterior.shape[0] != action.shape[0]:
+            raise ValueError("posterior and action batch shapes must match")
+        if output_dim <= 0:
+            raise ValueError("output_dim must be positive")
+        inputs = jnp.concatenate((posterior, action), axis=-1)
+        hidden = jax.nn.silu(
+            self._linear(inputs, "hidden", self.config.hidden_dim)
+        )
+        return self._linear(hidden, "output", output_dim)
+
+
 def _masked_mean(values: jax.Array, mask: jax.Array) -> jax.Array:
     mask = jnp.asarray(mask, dtype=values.dtype)
     if mask.ndim != 1 or mask.shape[0] != values.shape[0]:
@@ -280,6 +321,39 @@ def physics_anchor_targets(obs: Mapping[str, Any]) -> jax.Array:
     position = position.reshape((*position.shape[:2], -1))
     velocity = velocity.reshape((*velocity.shape[:2], -1))
     return jnp.concatenate((position, velocity), axis=-1)
+
+
+def physics_anchor_loss(
+    module: Any,
+    posterior: jax.Array,
+    action: jax.Array,
+    target: jax.Array,
+    mask: jax.Array,
+    epsilon: float,
+    position_dim: int,
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Return total, position, and velocity masked normalized Huber losses."""
+    posterior = jnp.asarray(posterior)
+    action = jnp.asarray(action)
+    target = jnp.asarray(target)
+    if target.ndim != 2 or target.shape[0] != posterior.shape[0]:
+        raise ValueError("physics target batch shape must match posterior")
+    if position_dim <= 0 or position_dim >= target.shape[-1]:
+        raise ValueError("position_dim must split position and velocity targets")
+    prediction = jnp.asarray(module(posterior, action, int(target.shape[-1])))
+    if prediction.shape != target.shape:
+        raise ValueError("physics anchor prediction shape mismatch")
+    position_target = target[:, :position_dim]
+    velocity_target = target[:, position_dim:]
+    position_scale = robust_scale(position_target, epsilon)
+    velocity_scale = robust_scale(velocity_target, epsilon)
+    position_loss = masked_huber_mean(
+        prediction[:, :position_dim], position_target, mask, position_scale
+    )
+    velocity_loss = masked_huber_mean(
+        prediction[:, position_dim:], velocity_target, mask, velocity_scale
+    )
+    return position_loss + velocity_loss, position_loss, velocity_loss
 
 
 def auxiliary_losses(

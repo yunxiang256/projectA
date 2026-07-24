@@ -95,6 +95,7 @@ def test_detector_launcher_persists_and_propagates_shift_sensitive_config(
     config = json.loads((run_dir / "config.json").read_text())
     expected = asdict(shift_config)
     assert returncode == 0
+    expected["horizons"] = list(expected["horizons"])
     assert config["shift_sensitive_config"] == expected
     assert json.loads((run_dir / "shift_sensitive_config.json").read_text()) == expected
     command = captured["command"]

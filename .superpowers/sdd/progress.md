@@ -6,3 +6,4 @@ Task 4: complete (artifact validator and latent smoke coverage; tests, Ruff, Pyr
 Task 5: complete (bounded pilot protocol launcher and conservative report; tests, Ruff, Pyright clean)
 Task 5 pilot evidence: complete (300-step Cartpole smoke; artifact integrity PASS, latent gate NOT_READY: AUROC 0.5502, no detected boundary)
 Task V2-1: complete (commits c4b7740..e828fe5, review clean; 35 focused tests)
+Task V2-2: complete (PhysicsAnchor, multi-horizon loss, physics targets; independent review clean; 291 full-suite tests)

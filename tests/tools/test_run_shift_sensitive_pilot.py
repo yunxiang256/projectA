@@ -63,6 +63,10 @@ def test_pilot_protocol_uses_one_checkpoint_for_all_eval_runs(
         "delta_weight": 0.05,
         "hidden_dim": 16,
         "rank": 4,
+        "physics_weight": 0.2,
+        "multi_step_weight": 0.1,
+        "horizons": [1, 3],
+        "normalization_epsilon": 0.001,
     }
     assert len(calls) == 4
     eval_calls = calls[1:]
