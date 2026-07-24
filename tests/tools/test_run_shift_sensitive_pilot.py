@@ -3,8 +3,12 @@ from pathlib import Path
 
 import pytest
 
+import tools.run_shift_sensitive_pilot as pilot
 from shift_dreamer.shift_sensitive_transition import ShiftSensitiveConfig
-from tools.run_shift_sensitive_pilot import run_shift_sensitive_pilot
+from tools.run_shift_sensitive_pilot import (
+    run_shift_sensitive_pilot,
+    run_shift_sensitive_smoke,
+)
 
 
 def test_pilot_protocol_uses_one_checkpoint_for_all_eval_runs(
@@ -33,6 +37,10 @@ def test_pilot_protocol_uses_one_checkpoint_for_all_eval_runs(
             checkpoint = run_dir / "ckpt" / "latest"
             checkpoint.mkdir(parents=True)
             (checkpoint / "agent.pkl").write_bytes(b"checkpoint")
+        artifact_dir = kwargs.get("latent_artifact_dir")
+        if artifact_dir is not None:
+            artifact_dir.mkdir(parents=True)
+            (artifact_dir / "env000.jsonl").write_text("{}\n", encoding="utf-8")
         (run_dir / "exit_code.txt").write_text("0\n", encoding="utf-8")
         calls.append(
             {
@@ -47,6 +55,24 @@ def test_pilot_protocol_uses_one_checkpoint_for_all_eval_runs(
         return 0, run_dir
 
     monkeypatch.setattr("tools.run_shift_sensitive_pilot.run_detector_shift", fake_run)
+    monkeypatch.setattr(
+        "tools.run_shift_sensitive_pilot.validate_checkpoint_artifact",
+        lambda run_dir, artifact_dir: {
+            "run_dir": str(run_dir),
+            "artifact_dir": str(artifact_dir),
+            "record_count": 10,
+        },
+    )
+    monkeypatch.setattr(
+        "tools.run_shift_sensitive_pilot.evaluate_latent_transition",
+        lambda train, calibration, evaluation, shift_step: {
+            "train_count": 10,
+            "calibration_count": 10,
+            "evaluation_count": 10,
+            "shift_step": shift_step,
+            "passes_latent_gate": False,
+        },
+    )
     config = ShiftSensitiveConfig(enabled=True, hidden_dim=16, rank=4)
 
     report_path = run_shift_sensitive_pilot(
@@ -79,6 +105,38 @@ def test_pilot_protocol_uses_one_checkpoint_for_all_eval_runs(
         "mass_shift",
     }
     assert protocol["config_digest"]
+    assert protocol["pretrain_steps"] == 5000
+    assert protocol["eval_steps"] == 1000
+    assert set(protocol["validation"]) == {
+        "pretrain",
+        "calibration",
+        "control",
+        "mass_shift",
+    }
+    assert set(protocol["evaluation"]) == {"control", "mass_shift"}
+
+
+def test_smoke_uses_short_v2_budget(monkeypatch, tmp_path: Path) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_pilot(upstream, output_root, config, *, pretrain_steps, eval_steps):
+        captured.update(
+            upstream=upstream,
+            output_root=output_root,
+            config=config,
+            pretrain_steps=pretrain_steps,
+            eval_steps=eval_steps,
+        )
+        return tmp_path / "smoke-report.md"
+
+    monkeypatch.setattr(pilot, "run_shift_sensitive_pilot", fake_pilot)
+    result = run_shift_sensitive_smoke(
+        tmp_path / "upstream", tmp_path / "smoke", ShiftSensitiveConfig(enabled=True)
+    )
+
+    assert result.name == "smoke-report.md"
+    assert captured["pretrain_steps"] == 1000
+    assert captured["eval_steps"] == 300
 
 
 def test_pilot_refuses_existing_protocol_identity(tmp_path: Path, monkeypatch) -> None:

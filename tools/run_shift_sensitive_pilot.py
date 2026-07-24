@@ -4,21 +4,41 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from shift_dreamer.benchmark.schedule import abrupt_schedule
-from shift_dreamer.detector import DetectorConfig
-from shift_dreamer.experiments.identity import config_digest
-from shift_dreamer.shift_sensitive_transition import ShiftSensitiveConfig
-from shift_dreamer.upstream import require_verified_upstream
-from tools.run_checkpointed_detector import resolve_checkpoint_dir
-from tools.run_detector_shift import run_detector_shift
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from shift_dreamer.benchmark.schedule import abrupt_schedule  # noqa: E402
+from shift_dreamer.detector import DetectorConfig  # noqa: E402
+from shift_dreamer.experiments.identity import config_digest  # noqa: E402
+from shift_dreamer.shift_sensitive_transition import (  # noqa: E402
+    ShiftSensitiveConfig,
+)
+from shift_dreamer.upstream import require_verified_upstream  # noqa: E402
+
+try:
+    from tools.evaluate_latent_transition import evaluate_latent_transition
+    from tools.run_checkpointed_detector import resolve_checkpoint_dir
+    from tools.run_detector_shift import run_detector_shift
+    from tools.validate_shift_sensitive_checkpoint import (
+        validate_checkpoint_artifact,
+    )
+except ModuleNotFoundError:
+    from evaluate_latent_transition import evaluate_latent_transition
+    from run_checkpointed_detector import resolve_checkpoint_dir
+    from run_detector_shift import run_detector_shift
+    from validate_shift_sensitive_checkpoint import validate_checkpoint_artifact
 
 TASK = "dmc_cartpole_swingup"
 SEED = 2
-PRETRAIN_STEPS = 300
-EVAL_STEPS = 300
+PRETRAIN_STEPS = 5000
+EVAL_STEPS = 1000
+SMOKE_PRETRAIN_STEPS = 1000
+SMOKE_EVAL_STEPS = 300
 SHIFT_STEP = 100
 SHIFT_SCALE = 1.5
 
@@ -28,7 +48,7 @@ def _write_report(protocol_path: Path, report_path: Path) -> Path:
     lines = [
         "# Shift-Sensitive latent pilot",
         "",
-        "Decision: **NOT_READY**",
+        f"Decision: **{protocol.get('decision', 'NOT_READY')}**",
         "",
         "This bounded smoke protocol is evidence collection only. It is not a",
         "publication claim and cannot promote the latent gate without measured",
@@ -48,6 +68,20 @@ def _write_report(protocol_path: Path, report_path: Path) -> Path:
         lines.append(
             f"| {name} | {item['returncode']} | {item['run_dir']} | "
             f"{item['latent_artifact_dir']} |"
+        )
+    lines.extend(["", "## Evaluation", ""])
+    lines.extend(
+        [
+            "| Split | AUROC | False alarms / 10k | Delay | Gate |",
+            "|---|---:|---:|---:|---|",
+        ]
+    )
+    for name, result in protocol.get("evaluation", {}).items():
+        lines.append(
+            f"| {name} | {result.get('auroc', 'n/a')} | "
+            f"{result.get('false_alarm_rate_per_10k', 'n/a')} | "
+            f"{result.get('first_detection_delay', 'n/a')} | "
+            f"{result.get('passes_latent_gate', False)} |"
         )
     lines.extend(
         [
@@ -71,9 +105,18 @@ def write_shift_sensitive_report(
 
 
 def run_shift_sensitive_pilot(
-    upstream: Path, output_root: Path, config: ShiftSensitiveConfig
+    upstream: Path,
+    output_root: Path,
+    config: ShiftSensitiveConfig,
+    *,
+    pretrain_steps: int = PRETRAIN_STEPS,
+    eval_steps: int = EVAL_STEPS,
 ) -> Path:
     """Run one pretrain and three eval-only exports from one frozen checkpoint."""
+    if pretrain_steps <= 0 or eval_steps <= 0:
+        raise ValueError("pilot step budgets must be positive")
+    if eval_steps <= SHIFT_STEP:
+        raise ValueError("shift step must be before the evaluation horizon")
     upstream = upstream.resolve()
     output_root = output_root.resolve()
     if output_root.exists() and any(output_root.iterdir()):
@@ -82,15 +125,17 @@ def run_shift_sensitive_pilot(
     output_root.mkdir(parents=True, exist_ok=True)
 
     detector_config = DetectorConfig()
-    stationary = abrupt_schedule("mass", PRETRAIN_STEPS + 1, 1.0)
+    stationary = abrupt_schedule("mass", pretrain_steps + 1, 1.0)
+    train_artifact_dir = output_root / "latent" / "train"
     pretrain_code, pretrain_dir = run_detector_shift(
         upstream,
         output_root / "pretrain",
         TASK,
         SEED,
-        PRETRAIN_STEPS,
+        pretrain_steps,
         stationary,
         detector_config,
+        latent_artifact_dir=train_artifact_dir,
         shift_sensitive_config=config,
     )
     if pretrain_code != 0:
@@ -98,8 +143,8 @@ def run_shift_sensitive_pilot(
     checkpoint = resolve_checkpoint_dir(pretrain_dir / "ckpt" / "latest")
 
     eval_specs = {
-        "calibration": abrupt_schedule("mass", EVAL_STEPS + 1, 1.0),
-        "control": abrupt_schedule("mass", EVAL_STEPS + 1, 1.0),
+        "calibration": abrupt_schedule("mass", eval_steps + 1, 1.0),
+        "control": abrupt_schedule("mass", eval_steps + 1, 1.0),
         "mass_shift": abrupt_schedule("mass", SHIFT_STEP, SHIFT_SCALE),
     }
     runs: dict[str, dict[str, object]] = {}
@@ -110,7 +155,7 @@ def run_shift_sensitive_pilot(
             output_root / name,
             TASK,
             SEED,
-            EVAL_STEPS,
+            eval_steps,
             schedule,
             detector_config,
             script="eval_only",
@@ -125,18 +170,71 @@ def run_shift_sensitive_pilot(
             "checkpoint": str(checkpoint),
         }
 
+    validation: dict[str, dict[str, object]] = {
+        "pretrain": validate_checkpoint_artifact(pretrain_dir, train_artifact_dir)
+    }
+    validation.update(
+        {
+            name: validate_checkpoint_artifact(
+                Path(str(item["run_dir"])), Path(str(item["latent_artifact_dir"]))
+            )
+            for name, item in runs.items()
+        }
+    )
+
+    def artifact_file(name: str) -> Path:
+        paths = sorted(
+            Path(str(runs[name]["latent_artifact_dir"])).glob("*.jsonl")
+        )
+        if not paths:
+            raise ValueError(f"latent artifact file missing for {name}")
+        return paths[0]
+
+    train_path = next(iter(sorted(train_artifact_dir.glob("*.jsonl"))), None)
+    calibration_path = next(
+        iter(sorted((output_root / "latent" / "calibration").glob("*.jsonl"))),
+        None,
+    )
+    if train_path is None or calibration_path is None:
+        raise ValueError("train and calibration latent artifacts are required")
+    evaluation = {
+        "control": evaluate_latent_transition(
+            train_path,
+            calibration_path,
+            artifact_file("control"),
+            None,
+        ),
+        "mass_shift": evaluate_latent_transition(
+            train_path,
+            calibration_path,
+            artifact_file("mass_shift"),
+            SHIFT_STEP,
+        ),
+    }
+    decision = (
+        "PASS"
+        if evaluation and all(
+            bool(result.get("passes_latent_gate", False))
+            for result in evaluation.values()
+        )
+        else "NOT_READY"
+    )
+
     protocol_config: dict[str, object] = {
-        "version": 1,
+        "version": 2,
         "task": TASK,
         "seed": SEED,
-        "pretrain_steps": PRETRAIN_STEPS,
-        "eval_steps": EVAL_STEPS,
+        "pretrain_steps": pretrain_steps,
+        "eval_steps": eval_steps,
         "shift_step": SHIFT_STEP,
         "shift_scale": SHIFT_SCALE,
         "upstream": str(upstream),
         "checkpoint": str(checkpoint),
         "shift_sensitive_config": asdict(config),
         "runs": runs,
+        "validation": validation,
+        "evaluation": evaluation,
+        "decision": decision,
     }
     protocol_config["config_digest"] = config_digest(protocol_config)
     protocol_path = output_root / "protocol.json"
@@ -145,6 +243,19 @@ def run_shift_sensitive_pilot(
         encoding="utf-8",
     )
     return write_shift_sensitive_report(protocol_path)
+
+
+def run_shift_sensitive_smoke(
+    upstream: Path, output_root: Path, config: ShiftSensitiveConfig
+) -> Path:
+    """Run the bounded 1k/300 V2 protocol with a separate output identity."""
+    return run_shift_sensitive_pilot(
+        upstream,
+        output_root,
+        config,
+        pretrain_steps=SMOKE_PRETRAIN_STEPS,
+        eval_steps=SMOKE_EVAL_STEPS,
+    )
 
 
 def main() -> int:
@@ -156,6 +267,9 @@ def main() -> int:
         "--output-root", type=Path, default=Path("outputs/shift-sensitive-pilot")
     )
     parser.add_argument("--shift-sensitive-config", type=Path)
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--pretrain-steps", type=int)
+    parser.add_argument("--eval-steps", type=int)
     args = parser.parse_args()
     if args.shift_sensitive_config is None:
         config = ShiftSensitiveConfig(enabled=True)
@@ -163,7 +277,18 @@ def main() -> int:
         from shift_dreamer.benchmark.entrypoint import shift_sensitive_config_from_file
 
         config = shift_sensitive_config_from_file(args.shift_sensitive_config)
-    report = run_shift_sensitive_pilot(args.upstream, args.output_root, config)
+    if args.smoke:
+        if args.pretrain_steps is not None or args.eval_steps is not None:
+            parser.error("--smoke cannot be combined with explicit step budgets")
+        report = run_shift_sensitive_smoke(args.upstream, args.output_root, config)
+    else:
+        report = run_shift_sensitive_pilot(
+            args.upstream,
+            args.output_root,
+            config,
+            pretrain_steps=args.pretrain_steps or PRETRAIN_STEPS,
+            eval_steps=args.eval_steps or EVAL_STEPS,
+        )
     print(report)
     return 0
 

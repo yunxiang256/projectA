@@ -41,3 +41,21 @@ steps, finite values, SHA-256 capture, and upstream manifest verification.
 The held-out shift had no detected boundary and AUROC was below the
 preregistered threshold. The branch remains Gate-blocked; threshold tuning
 alone is not accepted as a promotion path.
+
+## V2 staged smoke (2026-07-24)
+
+The V2 runner used a separate identity at
+`/workspace/projectA/outputs/shift-sensitive-pilot-v2-smoke` with a 1,000-step
+stationary pretrain and 300-step calibration, control, and held-out mass-shift
+eval streams. All four runs exited with code 0; the frozen checkpoint and all
+four latent artifacts passed strict validation and upstream verification.
+
+- Configuration digest: `0f72262e4230`
+- Control: false alarms `0.0` per 10,000; gate `PASS`
+- Held-out mass shift: AUROC `0.6318592965`; false alarms `0.0` per 10,000;
+  first detection delay `None`; gate `NOT_READY`
+- Overall V2 decision: **NOT_READY**
+
+The 5,000-step full pilot was deliberately not launched because the staged
+smoke failed the preregistered AUROC and boundary-detection criteria. This is
+evidence for the representation iteration, not a publication or Gate 1 claim.
