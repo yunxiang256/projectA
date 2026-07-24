@@ -28,6 +28,22 @@ class FakeDMC:
         return {"observation": len(self.actions)}
 
 
+
+
+class TrajectoryDMC(FakeDMC):
+    obs_space = {
+        "position": "space",
+        "velocity": "space",
+    }
+
+    def step(self, action: dict[str, object]) -> dict[str, object]:
+        self.actions.append(action)
+        value = float(len(self.actions))
+        return {
+            "position": np.array([value, value + 1.0], np.float32),
+            "velocity": np.array([value + 2.0], np.float32),
+        }
+
 class FakeWrapper:
     def __init__(self, env: object) -> None:
         self.env = env
@@ -95,3 +111,32 @@ def test_reset_does_not_advance_or_reset_continual_clock(tmp_path: Path) -> None
 def test_find_dmc_physics_rejects_unrelated_wrapper_chain() -> None:
     with pytest.raises(ValueError, match="DMC physics not found"):
         find_dmc_physics(FakeWrapper(SimpleNamespace()))
+
+
+def test_shifted_env_writes_oracle_free_proprio_transitions(tmp_path: Path) -> None:
+    base = TrajectoryDMC()
+    trajectory = tmp_path / "trajectory.jsonl"
+    env = ShiftedEnv(
+        FakeWrapper(base),
+        abrupt_schedule("mass", shift_step=10, scale=1.5),
+        tmp_path / "oracle.jsonl",
+        trajectory,
+    )
+
+    env.step({"action": np.zeros(1, np.float32), "reset": True})
+    env.step({"action": np.array([0.25], np.float32), "reset": False})
+    env.step({"action": np.array([-0.5], np.float32), "reset": False})
+
+    records = [
+        json.loads(line)
+        for line in trajectory.read_text(encoding="utf-8").splitlines()
+    ]
+    assert len(records) == 2
+    assert all(set(record) == {"step", "reset", "state", "action", "next_state"}
+               for record in records)
+    assert all(record["reset"] is False for record in records)
+    assert records[0]["step"] == 0
+    assert records[0]["state"] == [1.0, 2.0, 3.0]
+    assert records[0]["next_state"] == [2.0, 3.0, 4.0]
+    assert records[0]["action"] == [0.25]
+    assert "mass" not in trajectory.read_text(encoding="utf-8")

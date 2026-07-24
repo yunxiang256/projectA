@@ -40,6 +40,7 @@ class ShiftedEnv:
         env: Any,
         schedule: ShiftSchedule,
         oracle_path: Path,
+        trajectory_path: Path | None = None,
     ) -> None:
         self._env = env
         self._schedule = schedule
@@ -48,6 +49,11 @@ class ShiftedEnv:
         self._oracle_path = oracle_path
         self._oracle_path.parent.mkdir(parents=True, exist_ok=True)
         self._oracle_path.touch(exist_ok=False)
+        self._trajectory_path = trajectory_path
+        if self._trajectory_path is not None:
+            self._trajectory_path.parent.mkdir(parents=True, exist_ok=True)
+            self._trajectory_path.touch(exist_ok=False)
+        self._previous_state: list[float] | None = None
         self._call = 0
         self._step = 0
 
@@ -63,6 +69,7 @@ class ShiftedEnv:
         reset = bool(np.asarray(action.get("reset", False)).any())
         if reset:
             observation = self._env.step(action)
+            self._previous_state = self._proprio(observation)
             self._write_record(
                 {
                     "call": self._call,
@@ -77,7 +84,24 @@ class ShiftedEnv:
 
         state = self._schedule.state(self._step)
         self._controller.apply(state.factor, state.scale)
+        previous_state = self._previous_state
         observation = self._env.step(action)
+        current_state = self._proprio(observation)
+        if (
+            self._trajectory_path is not None
+            and previous_state is not None
+            and current_state is not None
+        ):
+            self._write_trajectory(
+                {
+                    "step": self._step,
+                    "reset": False,
+                    "state": previous_state,
+                    "action": self._action_vector(action),
+                    "next_state": current_state,
+                }
+            )
+        self._previous_state = current_state
         record = {
             "call": self._call,
             "reset": False,
@@ -89,6 +113,40 @@ class ShiftedEnv:
         self._call += 1
         self._step += 1
         return observation
+
+    @staticmethod
+    def _proprio(observation: Mapping[str, Any]) -> list[float] | None:
+        if "position" not in observation or "velocity" not in observation:
+            return None
+        values = np.concatenate(
+            [
+                np.asarray(observation["position"], dtype=np.float32).reshape(-1),
+                np.asarray(observation["velocity"], dtype=np.float32).reshape(-1),
+            ]
+        )
+        if not np.isfinite(values).all():
+            raise ValueError("non-finite proprioception")
+        return values.tolist()
+
+    @staticmethod
+    def _action_vector(action: Mapping[str, Any]) -> list[float]:
+        values = []
+        for key in sorted(action):
+            if key == "reset":
+                continue
+            value = np.asarray(action[key], dtype=np.float32).reshape(-1)
+            if not np.isfinite(value).all():
+                raise ValueError("non-finite action")
+            values.extend(value.tolist())
+        return values
+
+    def _write_trajectory(self, record: dict[str, Any]) -> None:
+        assert self._trajectory_path is not None
+        with self._trajectory_path.open("a", encoding="utf-8") as stream:
+            stream.write(
+                json.dumps(record, sort_keys=True, separators=(",", ":"))
+                + "\n"
+            )
 
     def _write_record(self, record: dict[str, Any]) -> None:
         with self._oracle_path.open("a", encoding="utf-8") as stream:
