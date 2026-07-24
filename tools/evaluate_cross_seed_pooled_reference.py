@@ -6,10 +6,15 @@ import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from shift_dreamer.distributional_latent import (
     DistributionalLatentRecord,
     load_distributional_records,
+)
+from tools.evaluate_distributional_latent import (
+    DistributionalLatentEvalConfig,
+    evaluate_distributional_latent_records,
 )
 
 
@@ -78,3 +83,78 @@ def build_loso_banks(
     if not train or not calibration:
         raise ValueError("LOSO requires at least one reference seed")
     return tuple(train), tuple(calibration), held_out
+
+def evaluate_loso_artifacts(
+    artifacts: Sequence[SeedArtifact],
+    config: DistributionalLatentEvalConfig | None = None,
+    shift_step: int = 300,
+) -> dict[str, object]:
+    artifacts = _validated_artifacts(artifacts)
+    if shift_step <= 0:
+        raise ValueError("shift_step must be positive")
+    config = config or DistributionalLatentEvalConfig(
+        knn_k=3,
+        calibration_quantile=0.999,
+        persistence=2,
+        cusum_drift=0.1,
+        cusum_threshold=1.0,
+    )
+    seed_reports: list[dict[str, Any]] = []
+    for held_out_seed in (artifact.seed for artifact in artifacts):
+        train, calibration, held_out = build_loso_banks(
+            artifacts, held_out_seed
+        )
+        stationary = load_distributional_records(held_out.stationary_path)
+        shifted = load_distributional_records(held_out.shift_path)
+        shift_report = evaluate_distributional_latent_records(
+            train, calibration, shifted, shift_step, config
+        )
+        control_report = evaluate_distributional_latent_records(
+            train, calibration, stationary, None, config
+        )
+        reference = [
+            artifact for artifact in artifacts if artifact.seed != held_out_seed
+        ]
+        seed_reports.append(
+            {
+                "seed": held_out_seed,
+                "train_hashes": [
+                    {
+                        "seed": artifact.seed,
+                        "sha256": _sha256(artifact.stationary_path),
+                        "slice": [0, 100],
+                    }
+                    for artifact in reference
+                ],
+                "calibration_hashes": [
+                    {
+                        "seed": artifact.seed,
+                        "sha256": _sha256(artifact.stationary_path),
+                        "slice": [100, 200],
+                    }
+                    for artifact in reference
+                ],
+                "held_out_hashes": {
+                    "stationary": _sha256(held_out.stationary_path),
+                    "shifted": _sha256(held_out.shift_path),
+                },
+                "shift": shift_report,
+                "stationary_control": control_report,
+            }
+        )
+    passes = bool(seed_reports) and all(
+        bool(report["shift"]["passes_latent_gate"])
+        and bool(report["stationary_control"]["passes_latent_gate"])
+        for report in seed_reports
+    )
+    return {
+        "schema_version": 1,
+        "protocol": {
+            "seeds": [artifact.seed for artifact in artifacts],
+            "shift_step": shift_step,
+            "reference_mode": "leave-one-seed-out-frozen",
+            "online_reference_updates": False,
+        },
+        "seed_reports": seed_reports,
+        "passes_latent_gate": passes,
+    }

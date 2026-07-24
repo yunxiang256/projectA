@@ -6,6 +6,7 @@ import pytest
 from tools.evaluate_cross_seed_pooled_reference import (
     SeedArtifact,
     build_loso_banks,
+    evaluate_loso_artifacts,
 )
 
 
@@ -72,3 +73,23 @@ def test_build_loso_banks_rejects_duplicate_paths(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="artifact paths must be unique"):
         build_loso_banks(artifacts, held_out_seed=1)
+
+def test_evaluate_loso_artifacts_reports_metrics_deterministically(
+    tmp_path: Path,
+) -> None:
+    artifacts = _artifacts(tmp_path)
+
+    first = evaluate_loso_artifacts(artifacts, shift_step=300)
+    second = evaluate_loso_artifacts(artifacts, shift_step=300)
+
+    assert len(first["seed_reports"]) == 3
+    for seed_report in first["seed_reports"]:
+        shift = seed_report["shift"]
+        control = seed_report["stationary_control"]
+        assert "channel_auroc" in shift
+        assert "false_alarm_rate_per_10k" in shift
+        assert "first_detection_delay" in shift
+        assert "passes_latent_gate" in shift
+        assert "false_alarm_rate_per_10k" in control
+        assert "passes_latent_gate" in control
+    assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
