@@ -3,9 +3,11 @@ from pathlib import Path
 
 import pytest
 
+from shift_dreamer.distributional_latent import DistributionalLatentRecord
 from tools.evaluate_distributional_latent import (
     DistributionalLatentEvalConfig,
     evaluate_distributional_latent,
+    evaluate_distributional_latent_records,
 )
 
 
@@ -115,3 +117,33 @@ def test_stationary_stream_reports_false_alarm_rate(
 def test_invalid_calibration_quantile_is_rejected() -> None:
     with pytest.raises(ValueError, match="quantile"):
         DistributionalLatentEvalConfig(calibration_quantile=1.0)
+
+def _record_object(step: int, shifted: bool = False) -> DistributionalLatentRecord:
+    payload = _record(step, shifted)
+    return DistributionalLatentRecord(
+        step=step,
+        posterior_deter=tuple(payload["posterior_deter"]),
+        action=tuple(payload["action"]),
+        prior_deter_next=tuple(payload["prior_deter_next"]),
+        posterior_deter_next=tuple(payload["posterior_deter_next"]),
+        prior_logits_next=tuple(tuple(row) for row in payload["prior_logits_next"]),
+        posterior_logits_next=tuple(
+            tuple(row) for row in payload["posterior_logits_next"]
+        ),
+    )
+
+
+def test_record_evaluator_uses_local_order_for_offset_steps() -> None:
+    train = [_record_object(step + 1000) for step in range(10)]
+    calibration = [_record_object(step + 1010) for step in range(10)]
+    evaluation = [_record_object(step + 4000) for step in range(20)] + [
+        _record_object(step + 4020, shifted=True) for step in range(10)
+    ]
+
+    report = evaluate_distributional_latent_records(
+        train, calibration, evaluation, shift_step=20, config=_config()
+    )
+
+    assert report["auroc"] >= 0.85
+    assert report["first_detection_delay"] is not None
+    assert report["passes_latent_gate"] is True

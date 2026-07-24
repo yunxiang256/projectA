@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -194,17 +195,19 @@ def _boundaries(
 
 # ``shift_step`` is an evaluation-local transition index. Artifact ``step``
 # values may be global checkpoint counters and are retained only for reporting.
-def evaluate_distributional_latent(
-    train_path: Path,
-    calibration_path: Path,
-    eval_path: Path,
+def evaluate_distributional_latent_records(
+    train: Sequence[DistributionalLatentRecord],
+    calibration: Sequence[DistributionalLatentRecord],
+    evaluation: Sequence[DistributionalLatentRecord],
     shift_step: int | None,
     config: DistributionalLatentEvalConfig | None = None,
 ) -> dict[str, object]:
     config = config or DistributionalLatentEvalConfig()
-    train = list(load_distributional_records(train_path))
-    calibration = list(load_distributional_records(calibration_path))
-    evaluation = list(load_distributional_records(eval_path))
+    train = list(train)
+    calibration = list(calibration)
+    evaluation = list(evaluation)
+    if not train or not calibration or not evaluation:
+        raise ValueError("train, calibration, and evaluation must not be empty")
     bank = _ReferenceBank(train, config.knn_k)
     calibration_channels = [bank.score(record) for record in calibration]
     evaluation_channels = [bank.score(record) for record in evaluation]
@@ -289,9 +292,6 @@ def evaluate_distributional_latent(
         "train_count": len(train),
         "calibration_count": len(calibration),
         "evaluation_count": len(evaluation),
-        "train_sha256": _sha256(train_path),
-        "calibration_sha256": _sha256(calibration_path),
-        "evaluation_sha256": _sha256(eval_path),
         "shift_step": shift_step,
         "threshold": threshold,
         "boundaries": boundaries,
@@ -303,6 +303,28 @@ def evaluate_distributional_latent(
         "post_extra_alarms": max(0, len(post_boundaries) - 1),
         "passes_latent_gate": passes,
         "config": asdict(config),
+    }
+
+
+def evaluate_distributional_latent(
+    train_path: Path,
+    calibration_path: Path,
+    eval_path: Path,
+    shift_step: int | None,
+    config: DistributionalLatentEvalConfig | None = None,
+) -> dict[str, object]:
+    report = evaluate_distributional_latent_records(
+        load_distributional_records(train_path),
+        load_distributional_records(calibration_path),
+        load_distributional_records(eval_path),
+        shift_step,
+        config,
+    )
+    return {
+        **report,
+        "train_sha256": _sha256(train_path),
+        "calibration_sha256": _sha256(calibration_path),
+        "evaluation_sha256": _sha256(eval_path),
     }
 
 
