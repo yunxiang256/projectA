@@ -11,6 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from shift_dreamer.benchmark.entrypoint import shift_sensitive_config_from_file
 from shift_dreamer.benchmark.schedule import (
     ShiftSchedule,
     abrupt_schedule,
@@ -22,6 +23,7 @@ from shift_dreamer.detector import LEGACY_CONFIG_FIELDS, DetectorConfig
 from shift_dreamer.experiments.identity import RunIdentity, config_digest, reserve_run
 from shift_dreamer.router import RouterConfig
 from shift_dreamer.shadow_reference import ShadowConfig
+from shift_dreamer.shift_sensitive_transition import ShiftSensitiveConfig
 from shift_dreamer.upstream import require_verified_upstream
 
 
@@ -45,6 +47,7 @@ def detector_shift_config(
     shadow_config: ShadowConfig | None = None,
     script: str = "train",
     from_checkpoint: Path | None = None,
+    shift_sensitive_config: ShiftSensitiveConfig | None = None,
 ) -> dict[str, Any]:
     if script not in {"train", "eval_only"}:
         raise ValueError(f"unsupported run script: {script}")
@@ -89,6 +92,8 @@ def detector_shift_config(
     }
     if shadow_config is not None:
         config["shadow_config"] = asdict(shadow_config)
+    if shift_sensitive_config is not None:
+        config["shift_sensitive_config"] = asdict(shift_sensitive_config)
     if script != "train":
         config["script"] = script
     if from_checkpoint is not None:
@@ -111,6 +116,7 @@ def run_detector_shift(
     script: str = "train",
     from_checkpoint: Path | None = None,
     latent_artifact_dir: Path | None = None,
+    shift_sensitive_config: ShiftSensitiveConfig | None = None,
 ) -> tuple[int, Path]:
     require_verified_upstream(upstream)
     config = detector_shift_config(
@@ -125,6 +131,7 @@ def run_detector_shift(
         shadow_config,
         script,
         from_checkpoint,
+        shift_sensitive_config,
     )
     identity = RunIdentity(
         str(config["method"]),
@@ -144,6 +151,13 @@ def run_detector_shift(
         + "\n",
         encoding="utf-8",
     )
+    shift_sensitive_path = run_dir / "shift_sensitive_config.json"
+    if shift_sensitive_config is not None:
+        shift_sensitive_path.write_text(
+            json.dumps(asdict(shift_sensitive_config), indent=2, sort_keys=True)
+            + "\n",
+            encoding="utf-8",
+        )
     shadow_path = run_dir / "shadow_config.json"
     if shadow_config is not None:
         shadow_path.write_text(
@@ -171,6 +185,10 @@ def run_detector_shift(
     ]
     if shadow_config is not None:
         command.extend(["--shadow-config", str(shadow_path.resolve())])
+    if shift_sensitive_config is not None:
+        command.extend(
+            ["--shift-sensitive-config", str(shift_sensitive_path.resolve())]
+        )
     if router_config is not None:
         command.extend(["--adapter-config", str(adapter_path.resolve())])
     if trainable_adapters:
@@ -238,6 +256,7 @@ def main() -> int:
     parser.add_argument("--script", choices=("train", "eval_only"), default="train")
     parser.add_argument("--from-checkpoint", type=Path)
     parser.add_argument("--latent-artifact-dir", type=Path)
+    parser.add_argument("--shift-sensitive-config", type=Path)
     parser.add_argument(
         "--schedule-kind", choices=("abrupt", "gradual", "recurring"), required=True
     )
@@ -293,6 +312,11 @@ def main() -> int:
     )
     parser.add_argument("--boundary-replay", action="store_true")
     args = parser.parse_args()
+    shift_sensitive_config = (
+        shift_sensitive_config_from_file(args.shift_sensitive_config.resolve())
+        if args.shift_sensitive_config is not None
+        else None
+    )
     detector_config = DetectorConfig(
         warmup_steps=args.warmup_steps,
         threshold=args.threshold,
@@ -348,6 +372,7 @@ def main() -> int:
         script=args.script,
         from_checkpoint=args.from_checkpoint,
         latent_artifact_dir=args.latent_artifact_dir,
+        shift_sensitive_config=shift_sensitive_config,
     )
     print(run_dir)
     return returncode

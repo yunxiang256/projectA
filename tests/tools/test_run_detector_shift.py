@@ -8,8 +8,10 @@ from shift_dreamer.benchmark.schedule import abrupt_schedule, schedule_digest
 from shift_dreamer.detector import DetectorConfig
 from shift_dreamer.router import RouterConfig
 from shift_dreamer.shadow_reference import ShadowConfig
+from shift_dreamer.shift_sensitive_transition import ShiftSensitiveConfig
 from tools.run_detector_shift import (
     detector_config_payload,
+    detector_shift_config,
     main,
     run_detector_shift,
 )
@@ -45,6 +47,7 @@ def test_detector_launcher_persists_config_and_enables_entrypoint(
     assert returncode == 0
     assert config["method"] == "dreamerv3-online-detector"
     assert config["schedule_digest"] == schedule_digest(schedule)
+    assert "shift_sensitive_config" not in config
     expected_payload = detector_config_payload(detector_config)
     assert config["detector_config"] == expected_payload
     assert (
@@ -58,6 +61,107 @@ def test_detector_launcher_persists_config_and_enables_entrypoint(
     assert captured["check"] is False
     assert captured["env"]["MUJOCO_GL"] == "egl"
     assert (run_dir / "exit_code.txt").read_text() == "0\n"
+
+
+
+def test_detector_launcher_persists_and_propagates_shift_sensitive_config(
+    tmp_path: Path, monkeypatch
+) -> None:
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        "tools.run_detector_shift.require_verified_upstream", lambda _root: None
+    )
+
+    def fake_run(command, check, env):
+        captured.update(command=command, check=check, env=env)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("tools.run_detector_shift.subprocess.run", fake_run)
+    shift_config = ShiftSensitiveConfig(
+        enabled=True, transition_weight=0.2, delta_weight=0.1, hidden_dim=16, rank=4
+    )
+
+    returncode, run_dir = run_detector_shift(
+        tmp_path / "upstream",
+        tmp_path / "outputs",
+        "dmc_cartpole_swingup",
+        0,
+        200,
+        abrupt_schedule("mass", 100, 1.5),
+        DetectorConfig(),
+        shift_sensitive_config=shift_config,
+    )
+
+    config = json.loads((run_dir / "config.json").read_text())
+    expected = asdict(shift_config)
+    assert returncode == 0
+    assert config["shift_sensitive_config"] == expected
+    assert json.loads((run_dir / "shift_sensitive_config.json").read_text()) == expected
+    command = captured["command"]
+    assert "--shift-sensitive-config" in command
+    assert str((run_dir / "shift_sensitive_config.json").resolve()) in command
+
+
+def test_shift_sensitive_config_changes_identity_digest() -> None:
+    kwargs = dict(
+        task="dmc_cartpole_swingup",
+        seed=0,
+        steps=200,
+        schedule=abrupt_schedule("mass", 100, 1.5),
+        detector_config=DetectorConfig(),
+    )
+    baseline = detector_shift_config(**kwargs)
+    enabled = detector_shift_config(
+        **kwargs, shift_sensitive_config=ShiftSensitiveConfig(enabled=True)
+    )
+    from shift_dreamer.experiments.identity import config_digest
+
+    assert config_digest(baseline) != config_digest(enabled)
+
+
+def test_detector_launcher_cli_rejects_malformed_shift_sensitive_config(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "tools.run_detector_shift.require_verified_upstream", lambda _root: None
+    )
+    path = tmp_path / "shift_sensitive.json"
+    path.write_text(
+        json.dumps(
+            {
+                "enabled": "false",
+                "transition_weight": 0.1,
+                "delta_weight": 0.05,
+                "hidden_dim": 16,
+                "rank": 4,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_detector_shift.py",
+            "--upstream",
+            str(tmp_path / "upstream"),
+            "--output-root",
+            str(tmp_path / "outputs"),
+            "--task",
+            "dmc_cartpole_swingup",
+            "--seed",
+            "0",
+            "--schedule-kind",
+            "abrupt",
+            "--shift-sensitive-config",
+            str(path),
+        ],
+    )
+
+    import pytest
+
+    with pytest.raises(ValueError, match="enabled"):
+        main()
 
 
 def test_disabled_detector_payload_preserves_legacy_identity_fields() -> None:

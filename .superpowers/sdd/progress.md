@@ -1,0 +1,4 @@
+# Shift-sensitive transition progress
+Task 1: complete (commit c5c61f4, review clean)
+Task 2: complete (commit 0763a67, review clean)
+Task 3: complete (CLI/configuration wiring; tests, Ruff, Pyright clean)
