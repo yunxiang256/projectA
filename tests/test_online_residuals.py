@@ -7,6 +7,7 @@ from shift_dreamer.online_residuals import (
     ADAPTER_SPACE_SPECS,
     DETECTOR_SPACE_SPECS,
     LATENT_OUTPUT_KEYS,
+    LATENT_SCALAR_OUTPUT_KEYS,
     PRIOR_RESIDUAL_KEYS,
     RESIDUAL_KEYS,
     dynamics_residual,
@@ -235,4 +236,4 @@ def test_residual_agent_adds_latent_outputs_only_when_enabled() -> None:
 
     spaces = instance.ext_space
 
-    assert set(LATENT_OUTPUT_KEYS).issubset(spaces)
+    assert set(LATENT_OUTPUT_KEYS).union(LATENT_SCALAR_OUTPUT_KEYS).issubset(spaces)

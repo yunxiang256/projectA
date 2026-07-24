@@ -18,6 +18,7 @@ from shift_dreamer.latent_transition import (
 )
 from shift_dreamer.online_residuals import (
     LATENT_OUTPUT_KEYS,
+    LATENT_SCALAR_OUTPUT_KEYS,
     PRIOR_RESIDUAL_KEYS,
     RESIDUAL_KEYS,
 )
@@ -182,6 +183,7 @@ class DetectingAgent:
                             float(value)
                             for value in latent_values["latent/posterior_next"][index]
                         ),
+                        reward_error=float(latent_values["latent/reward_error"][index]),
                     )
                 )
             event = self._detectors[index].update(
@@ -405,6 +407,15 @@ class DetectingAgent:
             value = np.asarray(outputs[key], dtype=np.float32)
             if value.ndim != 2 or value.shape[0] != batch_size:
                 raise ValueError("latent outputs must be batch-by-vector arrays")
+            if not np.isfinite(value).all():
+                raise ValueError(f"non-finite latent output: {key}")
+            values[key] = value
+        for key in LATENT_SCALAR_OUTPUT_KEYS:
+            if key not in outputs:
+                raise ValueError(f"missing latent output: {key}")
+            value = np.asarray(outputs[key], dtype=np.float32)
+            if value.shape != (batch_size,):
+                raise ValueError("latent scalar outputs must be batch scalars")
             if not np.isfinite(value).all():
                 raise ValueError(f"non-finite latent output: {key}")
             values[key] = value

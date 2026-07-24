@@ -27,6 +27,9 @@ LATENT_OUTPUT_KEYS = (
     "latent/prior_next",
     "latent/posterior_next",
 )
+LATENT_SCALAR_OUTPUT_KEYS = (
+    "latent/reward_error",
+)
 
 DETECTOR_SPACE_SPECS = {
     "detector/step": elements.Space(np.int64),
@@ -183,6 +186,7 @@ def make_residual_agent_class(
                         "latent/action": elements.Space(np.float32, action_dim),
                         "latent/prior_next": elements.Space(np.float32, latent_dim),
                         "latent/posterior_next": elements.Space(np.float32, latent_dim),
+                        "latent/reward_error": elements.Space(np.float32),
                     }
                 )
             if include_adapter_spaces:
@@ -253,6 +257,7 @@ def make_residual_agent_class(
                     "latent/action": jnp.concatenate(action_parts, -1),
                     "latent/prior_next": feature_tensor(prior_feat),
                     "latent/posterior_next": feature_tensor(feat),
+                    "latent/reward_error": residuals["residual/prior_reward"],
                 }
             finite = elements.tree.flatdict(
                 jax.tree.map(

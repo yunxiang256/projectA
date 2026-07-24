@@ -49,13 +49,18 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _target(record: LatentTransitionRecord, include_scalars: bool) -> np.ndarray:
+def _target(
+    record: LatentTransitionRecord, scalar_fields: frozenset[str]
+) -> np.ndarray:
     values = list(np.asarray(record.posterior_next) - np.asarray(record.prior_next))
-    if include_scalars:
-        if record.reward_error is not None:
-            values.append(record.reward_error)
-        if record.continuation_error is not None:
-            values.append(record.continuation_error)
+    if "reward_error" in scalar_fields:
+        if record.reward_error is None:
+            raise ValueError("reward_error missing from latent residual target")
+        values.append(record.reward_error)
+    if "continuation_error" in scalar_fields:
+        if record.continuation_error is None:
+            raise ValueError("continuation_error missing from latent residual target")
+        values.append(record.continuation_error)
     target = np.asarray(values, dtype=np.float64)
     if not np.isfinite(target).all():
         raise ValueError("latent residual target must be finite")
@@ -67,11 +72,11 @@ class _LatentKNN:
         self,
         records: list[LatentTransitionRecord],
         k: int,
-        include_scalars: bool,
+        scalar_fields: frozenset[str],
     ) -> None:
         if len(records) <= k:
             raise ValueError("training records must exceed knn_k")
-        self._include_scalars = include_scalars
+        self._scalar_fields = scalar_fields
         features = np.asarray(
             [(*record.posterior, *record.action) for record in records],
             dtype=np.float64,
@@ -82,7 +87,7 @@ class _LatentKNN:
         self._feature_scale = scale
         self._features = (features - center) / scale
         self._targets = np.asarray(
-            [_target(record, include_scalars) for record in records],
+            [_target(record, scalar_fields) for record in records],
             dtype=np.float64,
         )
         residuals = []
@@ -105,7 +110,7 @@ class _LatentKNN:
         distances = np.sum((self._features - feature) ** 2, axis=1)
         neighbors = np.argpartition(distances, self._k)[: self._k]
         residual = (
-            _target(record, self._include_scalars) - self._targets[neighbors].mean(0)
+            _target(record, self._scalar_fields) - self._targets[neighbors].mean(0)
         ) / self._residual_scale
         value = float(np.mean(np.square(residual)))
         if not math.isfinite(value):
@@ -140,11 +145,16 @@ def evaluate_latent_transition(
     train = list(load_latent_records(train_path))
     calibration = list(load_latent_records(calibration_path))
     evaluation = list(load_latent_records(eval_path))
-    include_scalars = config.include_scalar_residuals and all(
-        record.reward_error is not None and record.continuation_error is not None
-        for record in (*train, *calibration, *evaluation)
+    scalar_fields = frozenset(
+        field
+        for field in ("reward_error", "continuation_error")
+        if config.include_scalar_residuals
+        and all(
+            getattr(record, field) is not None
+            for record in (*train, *calibration, *evaluation)
+        )
     )
-    probe = _LatentKNN(train, config.knn_k, include_scalars)
+    probe = _LatentKNN(train, config.knn_k, scalar_fields)
     calibration_scores = [probe.score(record) for record in calibration]
     rank = (
         max(1, math.ceil((len(calibration_scores) + 1) * config.calibration_quantile))
@@ -197,7 +207,8 @@ def evaluate_latent_transition(
         "calibration_sha256": _sha256(calibration_path),
         "evaluation_sha256": _sha256(eval_path),
         "threshold": threshold,
-        "include_scalar_residuals": include_scalars,
+        "include_scalar_residuals": bool(scalar_fields),
+        "scalar_residual_fields": sorted(scalar_fields),
         "boundaries": boundaries,
         "auroc": auroc,
         "false_alarm_rate_per_10k": false_alarm_rate,

@@ -246,3 +246,18 @@ the current frozen representation fails the AUROC and detection requirements.
 Do not launch router, adapter, replay, uncertainty, Gate 1, or the
 220--320-run matrix. The next latent branch must improve transition
 identifiability and repeat the independent stationary-control protocol.
+
+### Scalar residual follow-up (2026-07-24)
+
+The exporter was extended to persist the already available frozen
+`residual/prior_reward` as an optional `reward_error` field. The continuation
+head was not used: its checkpoint input shape was incompatible with the 16-D
+latent feature (`(1, 8)` versus `(16, 8)`), and forcing initialization would
+violate eval-only checkpoint semantics.
+
+Using fresh 300-step stationary and mass-shift artifacts with the same train /
+calibration / held-out split, the reward-augmented report
+`outputs/latent-eval-reward-20260724/report.json` measured AUROC `0.6542`,
+false alarms `0.0 / 10k`, and no detected boundary. The evaluator included
+`reward_error` and returned `passes_latent_gate=false`. The scalar channel
+therefore does not rescue identifiability; the latent branch remains blocked.
