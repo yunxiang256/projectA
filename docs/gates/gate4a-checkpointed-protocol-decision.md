@@ -196,3 +196,24 @@ implement the frozen latent-transition artifact and pilot evaluator, but must
 use the same stationary-control protocol. Router, adapter, replay, uncertainty
 ablation, Gate 1, and the 220--320-run matrix remain blocked until either the
 physical or latent representation passes all controls.
+
+## Latent representation pilot status (2026-07-24)
+
+The independent latent-transition loader and evaluator are implemented and
+tested. The evaluator accepts only frozen records containing posterior feature,
+action, prior-next feature, and observed posterior-next feature; optional
+reward and continuation residuals are included only when present in every
+split. It applies the same calibration, AUROC, false-alarm, delay, and
+stationary-control thresholds as the physical Gate.
+
+The current Dreamer residual path emits scalar residual summaries only
+(`residual/prior_dynamics`, `residual/prior_observation`, and
+`residual/prior_reward`). It does not persist the posterior/prior latent
+vectors required by the artifact contract. Existing `scores.jsonl` files
+therefore cannot be converted into a valid latent artifact without inventing
+information. No latent Gate result is claimed, and no synthetic pilot is used
+as evidence for the paper.
+
+The latent branch remains **DATA-BLOCKED** pending an optional frozen-checkpoint
+export path that records the required vectors without changing the upstream
+snapshot or consuming oracle schedule metadata.
