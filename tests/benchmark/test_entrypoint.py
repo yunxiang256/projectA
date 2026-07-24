@@ -341,3 +341,24 @@ def test_patch_upstream_make_agent_accepts_latent_artifact_dir(
     wrapped = module.make_agent(SimpleNamespace(random_agent=False))
 
     assert isinstance(wrapped, DetectingAgent)
+
+
+def test_patch_upstream_make_agent_accepts_distributional_latent_artifact_dir(
+    tmp_path: Path,
+) -> None:
+    original_class = type("OriginalAgent", (), {})
+    agent_module = SimpleNamespace(Agent=original_class)
+    module = SimpleNamespace(make_agent=lambda _config: object())
+    artifact_dir = tmp_path / "latent-v3"
+
+    patch_upstream_make_agent(
+        module,
+        agent_module,
+        DetectorConfig(),
+        tmp_path / "events.jsonl",
+        distributional_latent_artifact_dir=artifact_dir,
+    )
+    wrapped = module.make_agent(SimpleNamespace(random_agent=False))
+
+    assert isinstance(wrapped, DetectingAgent)
+    assert wrapped._distributional_latent_artifact_dir == artifact_dir

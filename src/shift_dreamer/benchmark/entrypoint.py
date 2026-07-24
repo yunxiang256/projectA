@@ -183,6 +183,7 @@ def patch_upstream_make_agent(
     adapter_config: TrainableAdapterConfig | None = None,
     shadow_config: ShadowConfig | None = None,
     latent_artifact_dir: Path | None = None,
+    distributional_latent_artifact_dir: Path | None = None,
     shift_sensitive_config: ShiftSensitiveConfig | None = None,
 ) -> None:
     original_make_agent = module.make_agent
@@ -192,6 +193,9 @@ def patch_upstream_make_agent(
         include_adapter_spaces=router_config is not None,
         adapter_capacity=router_config.capacity if router_config else 8,
         latent_enabled=latent_artifact_dir is not None,
+        distributional_latent_enabled=(
+            distributional_latent_artifact_dir is not None
+        ),
     )
 
     def make_agent(config: Any) -> DetectingAgent:
@@ -230,6 +234,7 @@ def patch_upstream_make_agent(
             trainable_adapters=trainable_adapters,
             shadow_config=shadow_config,
             latent_artifact_dir=latent_artifact_dir,
+            distributional_latent_artifact_dir=distributional_latent_artifact_dir,
         )
 
     module.make_agent = make_agent
@@ -243,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--detector-config", type=Path)
     parser.add_argument("--shadow-config", type=Path)
     parser.add_argument("--latent-artifact-dir", type=Path)
+    parser.add_argument("--distributional-latent-artifact-dir", type=Path)
     parser.add_argument("--shift-sensitive-config", type=Path)
     parser.add_argument("--adapter-config", type=Path)
     parser.add_argument("--trainable-adapters", action="store_true")
@@ -260,6 +266,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("shadow reference requires --detector-config")
     if args.latent_artifact_dir is not None and args.detector_config is None:
         parser.error("latent artifact export requires --detector-config")
+    if (
+        args.distributional_latent_artifact_dir is not None
+        and args.detector_config is None
+    ):
+        parser.error(
+            "distributional latent artifact export requires --detector-config"
+        )
     if args.shift_sensitive_config is not None and args.detector_config is None:
         parser.error("shift-sensitive config requires --detector-config")
     upstream = args.upstream.resolve()
@@ -300,6 +313,11 @@ def main(argv: list[str] | None = None) -> int:
             latent_artifact_dir=(
                 args.latent_artifact_dir.resolve()
                 if args.latent_artifact_dir is not None
+                else None
+            ),
+            distributional_latent_artifact_dir=(
+                args.distributional_latent_artifact_dir.resolve()
+                if args.distributional_latent_artifact_dir is not None
                 else None
             ),
             shift_sensitive_config=shift_sensitive_config,

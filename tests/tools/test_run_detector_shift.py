@@ -63,6 +63,38 @@ def test_detector_launcher_persists_config_and_enables_entrypoint(
     assert (run_dir / "exit_code.txt").read_text() == "0\n"
 
 
+def test_detector_launcher_propagates_distributional_latent_artifact_dir(
+    tmp_path: Path, monkeypatch
+) -> None:
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        "tools.run_detector_shift.require_verified_upstream", lambda _root: None
+    )
+
+    def fake_run(command, check, env):
+        captured.update(command=command, check=check, env=env)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("tools.run_detector_shift.subprocess.run", fake_run)
+    artifact_dir = tmp_path / "latent-v3"
+    _, run_dir = run_detector_shift(
+        tmp_path / "upstream",
+        tmp_path / "outputs",
+        "dmc_cartpole_swingup",
+        0,
+        200,
+        abrupt_schedule("mass", 100, 1.5),
+        DetectorConfig(),
+        distributional_latent_artifact_dir=artifact_dir,
+    )
+
+    config = json.loads((run_dir / "config.json").read_text())
+    assert config["distributional_latent"] is True
+    command = captured["command"]
+    assert "--distributional-latent-artifact-dir" in command
+    assert str(artifact_dir.resolve()) in command
+
+
 
 def test_detector_launcher_persists_and_propagates_shift_sensitive_config(
     tmp_path: Path, monkeypatch

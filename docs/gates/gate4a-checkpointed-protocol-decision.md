@@ -218,6 +218,22 @@ At the time of this earlier entry, the latent branch remained **DATA-BLOCKED** p
 export path that records the required vectors without changing the upstream
 snapshot or consuming oracle schedule metadata.
 
+## Distributional latent V3 pilot (2026-07-24)
+
+The V3 exporter now preserves RSSM deterministic states and next-step prior and
+posterior logits, while retaining the V1 artifact path unchanged. A 300-step
+eval-only Cartpole smoke used GPU 2 and a frozen stationary checkpoint. The
+categorical JS channel reached AUROC 0.9640 and the deterministic channel
+reached AUROC 0.9198, confirming that the lost distributional information was
+the main source of the earlier weak per-channel signal. The aggregate score
+reached AUROC 0.7546 with a 3-step detection delay.
+
+The independent stationary control produced 401.34 false alarms per 10,000
+transitions (the held-out run produced 100.0 per 10,000), so the hard latent
+gate still fails. The frozen reference bank and short calibration split are
+not robust to policy-induced state drift. This is a valid negative result; no
+large-scale training or Gate 1 launch is authorized by it.
+
 ## Latent exporter smoke and held-out pilot (2026-07-24)
 
 The frozen checkpoint latent exporter is now connected without modifying

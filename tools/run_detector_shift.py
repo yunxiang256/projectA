@@ -47,6 +47,7 @@ def detector_shift_config(
     shadow_config: ShadowConfig | None = None,
     script: str = "train",
     from_checkpoint: Path | None = None,
+    distributional_latent_artifact_dir: Path | None = None,
     shift_sensitive_config: ShiftSensitiveConfig | None = None,
 ) -> dict[str, Any]:
     if script not in {"train", "eval_only"}:
@@ -92,6 +93,9 @@ def detector_shift_config(
     }
     if shadow_config is not None:
         config["shadow_config"] = asdict(shadow_config)
+    config["distributional_latent"] = (
+        distributional_latent_artifact_dir is not None
+    )
     if shift_sensitive_config is not None:
         config["shift_sensitive_config"] = asdict(shift_sensitive_config)
     if script != "train":
@@ -116,6 +120,7 @@ def run_detector_shift(
     script: str = "train",
     from_checkpoint: Path | None = None,
     latent_artifact_dir: Path | None = None,
+    distributional_latent_artifact_dir: Path | None = None,
     shift_sensitive_config: ShiftSensitiveConfig | None = None,
 ) -> tuple[int, Path]:
     require_verified_upstream(upstream)
@@ -131,6 +136,7 @@ def run_detector_shift(
         shadow_config,
         script,
         from_checkpoint,
+        distributional_latent_artifact_dir,
         shift_sensitive_config,
     )
     identity = RunIdentity(
@@ -197,6 +203,13 @@ def run_detector_shift(
         command.append("--boundary-replay")
     if latent_artifact_dir is not None:
         command.extend(["--latent-artifact-dir", str(latent_artifact_dir.resolve())])
+    if distributional_latent_artifact_dir is not None:
+        command.extend(
+            [
+                "--distributional-latent-artifact-dir",
+                str(distributional_latent_artifact_dir.resolve()),
+            ]
+        )
     command.extend(
         [
             "--",
@@ -256,6 +269,7 @@ def main() -> int:
     parser.add_argument("--script", choices=("train", "eval_only"), default="train")
     parser.add_argument("--from-checkpoint", type=Path)
     parser.add_argument("--latent-artifact-dir", type=Path)
+    parser.add_argument("--distributional-latent-artifact-dir", type=Path)
     parser.add_argument("--shift-sensitive-config", type=Path)
     parser.add_argument(
         "--schedule-kind", choices=("abrupt", "gradual", "recurring"), required=True
@@ -372,6 +386,7 @@ def main() -> int:
         script=args.script,
         from_checkpoint=args.from_checkpoint,
         latent_artifact_dir=args.latent_artifact_dir,
+        distributional_latent_artifact_dir=args.distributional_latent_artifact_dir,
         shift_sensitive_config=shift_sensitive_config,
     )
     print(run_dir)
