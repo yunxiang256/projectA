@@ -54,12 +54,14 @@ def detector_shift_config(
         if trainable_adapters:
             method = (
                 "shift-dreamer-trainable-adapter-replay"
-                if boundary_replay else "shift-dreamer-trainable-adapter"
+                if boundary_replay
+                else "shift-dreamer-trainable-adapter"
             )
         else:
             method = (
                 "shift-dreamer-adapter-replay"
-                if boundary_replay else "shift-dreamer-adapter"
+                if boundary_replay
+                else "shift-dreamer-adapter"
             )
     elif boundary_replay:
         method = "dreamerv3-detector-replay"
@@ -108,6 +110,7 @@ def run_detector_shift(
     shadow_config: ShadowConfig | None = None,
     script: str = "train",
     from_checkpoint: Path | None = None,
+    latent_artifact_dir: Path | None = None,
 ) -> tuple[int, Path]:
     require_verified_upstream(upstream)
     config = detector_shift_config(
@@ -174,26 +177,30 @@ def run_detector_shift(
         command.append("--trainable-adapters")
     if boundary_replay:
         command.append("--boundary-replay")
-    command.extend([
-        "--",
-        "--configs",
-        "dmc_proprio",
-        "debug",
-        "--task",
-        task,
-        "--seed",
-        str(seed),
-        "--run.steps",
-        str(steps),
-        "--run.envs",
-        "1",
-        "--logdir",
-        str(run_dir.resolve()),
-        "--jax.platform",
-        "cuda",
-        "--logger.outputs",
-        "jsonl",
-    ])
+    if latent_artifact_dir is not None:
+        command.extend(["--latent-artifact-dir", str(latent_artifact_dir.resolve())])
+    command.extend(
+        [
+            "--",
+            "--configs",
+            "dmc_proprio",
+            "debug",
+            "--task",
+            task,
+            "--seed",
+            str(seed),
+            "--run.steps",
+            str(steps),
+            "--run.envs",
+            "1",
+            "--logdir",
+            str(run_dir.resolve()),
+            "--jax.platform",
+            "cuda",
+            "--logger.outputs",
+            "jsonl",
+        ]
+    )
     if script != "train":
         command.extend(["--script", script])
     if from_checkpoint is not None:
@@ -201,9 +208,7 @@ def run_detector_shift(
     environment = os.environ.copy()
     environment.setdefault("MUJOCO_GL", "egl")
     result = subprocess.run(command, check=False, env=environment)
-    (run_dir / "exit_code.txt").write_text(
-        f"{result.returncode}\n", encoding="utf-8"
-    )
+    (run_dir / "exit_code.txt").write_text(f"{result.returncode}\n", encoding="utf-8")
     return result.returncode, run_dir
 
 
@@ -211,9 +216,7 @@ def _schedule_from_args(args: argparse.Namespace) -> ShiftSchedule:
     if args.schedule_kind == "abrupt":
         return abrupt_schedule(args.factor, args.shift_step, args.scale)
     if args.schedule_kind == "gradual":
-        return gradual_schedule(
-            args.factor, args.start_step, args.end_step, args.scale
-        )
+        return gradual_schedule(args.factor, args.start_step, args.end_step, args.scale)
     return recurring_schedule(
         args.factor, args.first_step, args.second_step, args.scale
     )
@@ -234,6 +237,7 @@ def main() -> int:
     parser.add_argument("--steps", type=int, default=2000)
     parser.add_argument("--script", choices=("train", "eval_only"), default="train")
     parser.add_argument("--from-checkpoint", type=Path)
+    parser.add_argument("--latent-artifact-dir", type=Path)
     parser.add_argument(
         "--schedule-kind", choices=("abrupt", "gradual", "recurring"), required=True
     )
@@ -259,9 +263,7 @@ def main() -> int:
     parser.add_argument("--two-sided", action="store_true")
     parser.add_argument("--slow-enabled", action="store_true")
     parser.add_argument("--slow-window", type=int, default=defaults.slow_window)
-    parser.add_argument(
-        "--slow-threshold", type=float, default=defaults.slow_threshold
-    )
+    parser.add_argument("--slow-threshold", type=float, default=defaults.slow_threshold)
     parser.add_argument("--slow-drift", type=float, default=defaults.slow_drift)
     parser.add_argument(
         "--slow-min-zscore", type=float, default=defaults.slow_min_zscore
@@ -328,7 +330,8 @@ def main() -> int:
             novelty_threshold=args.adapter_novelty_threshold,
             temperature=args.adapter_temperature,
         )
-        if args.enable_adapters else None
+        if args.enable_adapters
+        else None
     )
     returncode, run_dir = run_detector_shift(
         args.upstream,
@@ -344,6 +347,7 @@ def main() -> int:
         shadow_config=shadow_config if args.enable_shadow else None,
         script=args.script,
         from_checkpoint=args.from_checkpoint,
+        latent_artifact_dir=args.latent_artifact_dir,
     )
     print(run_dir)
     return returncode

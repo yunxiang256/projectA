@@ -21,6 +21,12 @@ PRIOR_RESIDUAL_KEYS = (
     "residual/prior_observation",
     "residual/prior_reward",
 )
+LATENT_OUTPUT_KEYS = (
+    "latent/posterior",
+    "latent/action",
+    "latent/prior_next",
+    "latent/posterior_next",
+)
 
 DETECTOR_SPACE_SPECS = {
     "detector/step": elements.Space(np.int64),
@@ -86,14 +92,10 @@ def observation_residual(
             predicted = jnp.asarray(prediction(), dtype=jnp.float32)
             error = jnp.square(predicted - target)
             axes = tuple(range(1, error.ndim))
-            terms.append(
-                jnp.mean(error, axis=axes) if axes else error
-            )
+            terms.append(jnp.mean(error, axis=axes) if axes else error)
         else:
             size = max(1, int(np.prod(space.shape)))
-            terms.append(
-                jnp.asarray(recon.loss(jax.lax.stop_gradient(target))) / size
-            )
+            terms.append(jnp.asarray(recon.loss(jax.lax.stop_gradient(target))) / size)
     return jnp.mean(jnp.stack(terms, -1), -1).astype(jnp.float32)
 
 
@@ -147,13 +149,14 @@ def _sample(distribution: Any) -> Any:
 
 
 def make_residual_agent_class(
-    base_agent: type[Any], include_adapter_spaces: bool = False,
+    base_agent: type[Any],
+    include_adapter_spaces: bool = False,
     adapter_capacity: int = 8,
+    latent_enabled: bool = False,
 ) -> type[Any]:
     """Create a DreamerV3 Agent subclass that emits online residual extras."""
 
     class ResidualAgent(base_agent):
-
         @property
         def ext_space(self) -> dict[str, Any]:
             spaces = dict(super().ext_space)
@@ -164,6 +167,24 @@ def make_residual_agent_class(
                 }
             )
             spaces.update(DETECTOR_SPACE_SPECS)
+            if latent_enabled:
+                dyn_config = self.config.dyn[self.config.dyn.typ]
+                latent_dim = int(dyn_config["deter"]) + int(dyn_config["stoch"]) * int(
+                    dyn_config["classes"]
+                )
+                action_dim = sum(
+                    int(np.prod(space.shape))
+                    for key, space in self.act_space.items()
+                    if key != "reset"
+                )
+                spaces.update(
+                    {
+                        "latent/posterior": elements.Space(np.float32, latent_dim),
+                        "latent/action": elements.Space(np.float32, action_dim),
+                        "latent/prior_next": elements.Space(np.float32, latent_dim),
+                        "latent/posterior_next": elements.Space(np.float32, latent_dim),
+                    }
+                )
             if include_adapter_spaces:
                 spaces.update(ADAPTER_SPACE_SPECS)
                 spaces["adapter/route"] = elements.Space(
@@ -181,9 +202,7 @@ def make_residual_agent_class(
             reset = obs["is_first"]
             kw = dict(training=False, single=True)
             prior_dyn_carry = dyn_carry
-            enc_carry, enc_entry, tokens = self.enc(
-                enc_carry, obs, reset, **kw
-            )
+            enc_carry, enc_entry, tokens = self.enc(enc_carry, obs, reset, **kw)
             route = obs.get("shift/adapter_route")
             if route is None:
                 dyn_carry, dyn_entry, feat = self.dyn.observe(
@@ -194,9 +213,7 @@ def make_residual_agent_class(
                     dyn_carry, tokens, prevact, reset, route=route, **kw
                 )
             prior_feat = prior_feature(self.dyn, prior_dyn_carry, prevact)
-            dec_carry, dec_entry, recons = self.dec(
-                dec_carry, feat, reset, **kw
-            )
+            dec_carry, dec_entry, recons = self.dec(dec_carry, feat, reset, **kw)
             residuals = {
                 "residual/dynamics": dynamics_residual(self.dyn, feat),
                 "residual/observation": observation_residual(
@@ -208,9 +225,7 @@ def make_residual_agent_class(
             }
             policy = self.pol(feature_tensor(feat), bdims=1)
             act = _sample(policy)
-            _, _, prior_recons = self.dec(
-                dec_carry, prior_feat, reset, **kw
-            )
+            _, _, prior_recons = self.dec(dec_carry, prior_feat, reset, **kw)
             residuals.update(
                 {
                     "residual/prior_dynamics": prior_dynamics_residual(
@@ -224,16 +239,35 @@ def make_residual_agent_class(
                     ),
                 }
             )
+            latent_outputs: dict[str, Any] = {}
+            if latent_enabled:
+                action_parts = [
+                    jnp.asarray(prevact[key]).reshape(
+                        (jnp.asarray(prevact[key]).shape[0], -1)
+                    )
+                    for key in sorted(prevact)
+                    if key != "reset"
+                ]
+                latent_outputs = {
+                    "latent/posterior": feature_tensor(prior_dyn_carry),
+                    "latent/action": jnp.concatenate(action_parts, -1),
+                    "latent/prior_next": feature_tensor(prior_feat),
+                    "latent/posterior_next": feature_tensor(feat),
+                }
             finite = elements.tree.flatdict(
                 jax.tree.map(
-                    lambda value: jnp.isfinite(value).all(
-                        range(1, value.ndim)
+                    lambda value: jnp.isfinite(value).all(range(1, value.ndim)),
+                    dict(
+                        obs=obs,
+                        carry=carry,
+                        tokens=tokens,
+                        feat=feat,
+                        act=act,
+                        residuals=residuals,
                     ),
-                    dict(obs=obs, carry=carry, tokens=tokens, feat=feat,
-                         act=act, residuals=residuals),
                 )
             )
-            out = {"finite": finite, **residuals}
+            out = {"finite": finite, **residuals, **latent_outputs}
             carry = (enc_carry, dyn_carry, dec_carry, act)
             if self.config.replay_context:
                 out.update(

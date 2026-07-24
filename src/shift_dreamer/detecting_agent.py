@@ -12,7 +12,15 @@ import jax
 import numpy as np
 
 from shift_dreamer.detector import CHANNELS, DetectorConfig, MultiChannelCUSUM
-from shift_dreamer.online_residuals import PRIOR_RESIDUAL_KEYS, RESIDUAL_KEYS
+from shift_dreamer.latent_transition import (
+    LatentTransitionRecord,
+    LatentTransitionWriter,
+)
+from shift_dreamer.online_residuals import (
+    LATENT_OUTPUT_KEYS,
+    PRIOR_RESIDUAL_KEYS,
+    RESIDUAL_KEYS,
+)
 from shift_dreamer.router import (
     RouteDecision,
     RouterConfig,
@@ -42,6 +50,7 @@ class DetectingAgent:
         adapter_dir: Path | None = None,
         trainable_adapters: bool = False,
         shadow_config: ShadowConfig | None = None,
+        latent_artifact_dir: Path | None = None,
     ) -> None:
         self._agent = agent
         self.config = config
@@ -62,10 +71,13 @@ class DetectingAgent:
         self._routers: list[SparseLikelihoodRouter] = []
         self._current_route: np.ndarray | None = None
         self._shadow = (
-            ShadowReference(agent, shadow_config)
-            if shadow_config is not None else None
+            ShadowReference(agent, shadow_config) if shadow_config is not None else None
         )
         self._shadow_probabilities: np.ndarray | None = None
+        self._latent_artifact_dir = (
+            Path(latent_artifact_dir) if latent_artifact_dir is not None else None
+        )
+        self._latent_writers: list[LatentTransitionWriter] = []
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._agent, name)
@@ -73,6 +85,16 @@ class DetectingAgent:
     def init_policy(self, batch_size: int) -> Any:
         carry = self._agent.init_policy(batch_size)
         self._initialize_detectors(batch_size)
+        if self._latent_artifact_dir is not None:
+            for writer in self._latent_writers:
+                writer.close()
+            self._latent_writers = [
+                LatentTransitionWriter(
+                    self._latent_artifact_dir / f"env000-instance{index:03d}.jsonl",
+                    overwrite=True,
+                )
+                for index in range(batch_size)
+            ]
         if self._shadow is not None and self._shadow.enabled:
             self._shadow.init_policy(batch_size)
             self._shadow_probabilities = np.zeros(batch_size, np.float32)
@@ -108,9 +130,7 @@ class DetectingAgent:
                 raise ValueError(
                     "trainable adapter policy carry must contain RSSM route"
                 ) from error
-        carry, acts, upstream_outs = self._agent.policy(
-            policy_carry, obs, mode
-        )
+        carry, acts, upstream_outs = self._agent.policy(policy_carry, obs, mode)
         if self._shadow is not None and self._shadow.enabled:
             if self._shadow_probabilities is None:
                 raise RuntimeError("shadow probabilities are not initialized")
@@ -121,10 +141,16 @@ class DetectingAgent:
         else:
             values = self._residual_batches(upstream_outs, batch_size)
         outputs = dict(upstream_outs)
+        latent_values = (
+            self._latent_batches(upstream_outs, batch_size)
+            if self._latent_artifact_dir is not None
+            else None
+        )
         detector_outputs = self._empty_outputs(batch_size)
         adapter_outputs = (
             self._empty_adapter_outputs(batch_size)
-            if self._router_config is not None else None
+            if self._router_config is not None
+            else None
         )
         events: list[Any] = []
         for index in range(batch_size):
@@ -136,6 +162,28 @@ class DetectingAgent:
                     self._fill_empty_adapter(adapter_outputs, index)
                 continue
             self._steps[index] += 1
+            if latent_values is not None:
+                self._latent_writers[index].write(
+                    LatentTransitionRecord(
+                        step=self._steps[index],
+                        posterior=tuple(
+                            float(value)
+                            for value in latent_values["latent/posterior"][index]
+                        ),
+                        action=tuple(
+                            float(value)
+                            for value in latent_values["latent/action"][index]
+                        ),
+                        prior_next=tuple(
+                            float(value)
+                            for value in latent_values["latent/prior_next"][index]
+                        ),
+                        posterior_next=tuple(
+                            float(value)
+                            for value in latent_values["latent/posterior_next"][index]
+                        ),
+                    )
+                )
             event = self._detectors[index].update(
                 {channel: float(values[channel][index]) for channel in CHANNELS},
                 self._steps[index],
@@ -147,9 +195,7 @@ class DetectingAgent:
                 self._regimes[index] += 1
             self._fill_event(detector_outputs, index, event)
             if adapter_outputs is not None:
-                self._fill_route(
-                    adapter_outputs, index, values, self._steps[index]
-                )
+                self._fill_route(adapter_outputs, index, values, self._steps[index])
             self._write_event(index, values, event)
         if self._shadow is not None and self._shadow.enabled:
             self._shadow.after_events(events)
@@ -173,11 +219,13 @@ class DetectingAgent:
                 "detectors": [detector.state_dict() for detector in self._detectors],
                 "routers": (
                     [router.state_dict() for router in self._routers]
-                    if self._router_config is not None else None
+                    if self._router_config is not None
+                    else None
                 ),
                 "current_route": (
                     self._current_route.tolist()
-                    if self._current_route is not None else None
+                    if self._current_route is not None
+                    else None
                 ),
             }
         payload: dict[str, object] = {
@@ -217,6 +265,9 @@ class DetectingAgent:
         if self._adapter_event_file is not None:
             self._adapter_event_file.close()
             self._adapter_event_file = None
+        for writer in self._latent_writers:
+            writer.close()
+        self._latent_writers = []
         close = getattr(self._agent, "close", None)
         if close is not None:
             close()
@@ -230,7 +281,8 @@ class DetectingAgent:
             self._regimes = [0] * batch_size
             self._routers = (
                 [SparseLikelihoodRouter(self._router_config) for _ in range(batch_size)]
-                if self._router_config is not None else []
+                if self._router_config is not None
+                else []
             )
             self._current_route = (
                 np.zeros((batch_size, self._router_config.capacity), np.float32)
@@ -266,14 +318,11 @@ class DetectingAgent:
                 raise ValueError("shift_detector checkpoint detector")
             detector.load_state_dict(raw_state)
         if any(
-            isinstance(value, bool) or not isinstance(value, int)
-            for value in raw_steps
+            isinstance(value, bool) or not isinstance(value, int) for value in raw_steps
         ):
             raise ValueError("shift_detector checkpoint counters")
         if any(
-            isinstance(value, bool)
-            or not isinstance(value, int)
-            or value < 0
+            isinstance(value, bool) or not isinstance(value, int) or value < 0
             for value in raw_regimes
         ):
             raise ValueError("shift_detector checkpoint counters")
@@ -285,8 +334,7 @@ class DetectingAgent:
             if not isinstance(raw_routers, list) or len(raw_routers) != batch_size:
                 raise ValueError("shift_detector checkpoint router batch size")
             routers = [
-                SparseLikelihoodRouter(self._router_config)
-                for _ in range(batch_size)
+                SparseLikelihoodRouter(self._router_config) for _ in range(batch_size)
             ]
             for router, raw_router in zip(routers, raw_routers, strict=True):
                 if not isinstance(raw_router, Mapping):
@@ -347,6 +395,29 @@ class DetectingAgent:
         return values
 
     @staticmethod
+    def _latent_batches(
+        outputs: Mapping[str, Any], batch_size: int
+    ) -> dict[str, np.ndarray]:
+        values: dict[str, np.ndarray] = {}
+        for key in LATENT_OUTPUT_KEYS:
+            if key not in outputs:
+                raise ValueError(f"missing latent output: {key}")
+            value = np.asarray(outputs[key], dtype=np.float32)
+            if value.ndim != 2 or value.shape[0] != batch_size:
+                raise ValueError("latent outputs must be batch-by-vector arrays")
+            if not np.isfinite(value).all():
+                raise ValueError(f"non-finite latent output: {key}")
+            values[key] = value
+        expected = {
+            len(values["latent/posterior"][0]),
+            len(values["latent/prior_next"][0]),
+            len(values["latent/posterior_next"][0]),
+        }
+        if len(expected) != 1:
+            raise ValueError("latent feature dimensions must match")
+        return values
+
+    @staticmethod
     def _empty_outputs(batch_size: int) -> dict[str, np.ndarray]:
         outputs = {
             "detector/step": np.empty(batch_size, np.int64),
@@ -402,15 +473,13 @@ class DetectingAgent:
             )
         raw_event = decision.event.get("event")
         event = raw_event if isinstance(raw_event, str) else ""
-        outputs["adapter/event"][index] = {
-            "allocate": 1, "reuse": 2, "merge": 3
-        }.get(event, 0)
+        outputs["adapter/event"][index] = {"allocate": 1, "reuse": 2, "merge": 3}.get(
+            event, 0
+        )
         self._write_route(index, step, decision)
         self._write_adapter_state()
 
-    def _write_route(
-        self, index: int, step: int, decision: RouteDecision
-    ) -> None:
+    def _write_route(self, index: int, step: int, decision: RouteDecision) -> None:
         if self.adapter_dir is None:
             return
         if self._adapter_event_file is None:
@@ -427,9 +496,8 @@ class DetectingAgent:
             "confidence": decision.confidence,
         }
         self._adapter_event_file.write(
-            json.dumps(
-                record, sort_keys=True, separators=(",", ":"), allow_nan=False
-            ) + "\n"
+            json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            + "\n"
         )
 
     def _write_adapter_state(self) -> None:
@@ -474,9 +542,7 @@ class DetectingAgent:
             "cooldown_remaining"
         ]
         for channel in CHANNELS:
-            outputs[f"detector/{channel}_z"][index] = event.diagnostics[
-                f"{channel}/z"
-            ]
+            outputs[f"detector/{channel}_z"][index] = event.diagnostics[f"{channel}/z"]
             outputs[f"detector/{channel}_cusum"][index] = event.diagnostics[
                 f"{channel}/cusum"
             ]
@@ -499,9 +565,7 @@ class DetectingAgent:
     ) -> None:
         if self._event_file is None:
             self.event_path.parent.mkdir(parents=True, exist_ok=True)
-            self._event_file = self.event_path.open(
-                "a", encoding="utf-8", buffering=1
-            )
+            self._event_file = self.event_path.open("a", encoding="utf-8", buffering=1)
         record = {
             "step": event.step,
             "env_index": index,

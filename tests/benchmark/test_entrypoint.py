@@ -67,7 +67,6 @@ def test_patch_wraps_each_environment_with_distinct_oracle_file(
     assert json.loads(paths[0].read_text())["schedule_digest"]
 
 
-
 def test_patch_upstream_make_agent_is_opt_in_and_restores_class(
     tmp_path: Path,
 ) -> None:
@@ -240,3 +239,23 @@ def test_patch_upstream_make_agent_enables_router_explicitly(tmp_path: Path) -> 
 
     assert isinstance(wrapped, DetectingAgent)
     assert wrapped._router_config == router_config
+
+
+def test_patch_upstream_make_agent_accepts_latent_artifact_dir(
+    tmp_path: Path,
+) -> None:
+    original_class = type("OriginalAgent", (), {})
+    agent_module = SimpleNamespace(Agent=original_class)
+    module = SimpleNamespace(make_agent=lambda _config: object())
+    latent_dir = tmp_path / "latent"
+
+    patch_upstream_make_agent(
+        module,
+        agent_module,
+        DetectorConfig(),
+        tmp_path / "events.jsonl",
+        latent_artifact_dir=latent_dir,
+    )
+    wrapped = module.make_agent(SimpleNamespace(random_agent=False))
+
+    assert isinstance(wrapped, DetectingAgent)

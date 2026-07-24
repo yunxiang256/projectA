@@ -6,6 +6,7 @@ import pytest
 from shift_dreamer.online_residuals import (
     ADAPTER_SPACE_SPECS,
     DETECTOR_SPACE_SPECS,
+    LATENT_OUTPUT_KEYS,
     PRIOR_RESIDUAL_KEYS,
     RESIDUAL_KEYS,
     dynamics_residual,
@@ -58,6 +59,13 @@ class BaseAgent:
     @property
     def policy_keys(self) -> str:
         return r"^(enc|dyn|dec|pol)/"
+
+
+class ConfigSection(SimpleNamespace):
+    """Mirror Dreamer config sections used by the production code."""
+
+    def __getitem__(self, key: str) -> object:
+        return getattr(self, key)
 
 
 def observations() -> dict[str, np.ndarray]:
@@ -168,7 +176,8 @@ def test_prior_dynamics_residual_compares_posterior_to_prior_feature() -> None:
 
         def _dist(self, logits: np.ndarray) -> FakeDistribution:
             class DifferenceDistribution(FakeDistribution):
-                def kl(self, other: FakeDistribution) -> np.ndarray:
+                def kl(self, other: object) -> np.ndarray:
+                    assert isinstance(other, FakeDistribution)
                     return self.values - other.values
 
             return DifferenceDistribution(logits)
@@ -212,3 +221,18 @@ def test_prior_reward_residual_uses_prior_feature() -> None:
     result = prior_reward_residual(FakeRewardHead(), object(), np.zeros((2,)))
 
     np.testing.assert_allclose(result, np.array([3.0, 5.0], np.float32))
+
+
+def test_residual_agent_adds_latent_outputs_only_when_enabled() -> None:
+    residual_agent = make_residual_agent_class(BaseAgent, latent_enabled=True)
+    instance = object.__new__(residual_agent)
+    instance.config = SimpleNamespace(
+        dyn=ConfigSection(
+            typ="rssm", rssm={"deter": 2, "stoch": 3, "classes": 4}
+        )
+    )
+    instance.act_space = {"action": SimpleNamespace(shape=(2,))}
+
+    spaces = instance.ext_space
+
+    assert set(LATENT_OUTPUT_KEYS).issubset(spaces)

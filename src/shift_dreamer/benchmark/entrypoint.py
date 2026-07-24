@@ -71,14 +71,10 @@ def patch_upstream_make_env(
         instances[index] += 1
         env = original(config, index, **overrides)
         oracle_path = (
-            run_dir
-            / "oracle"
-            / f"env{index:03d}-instance{instance:03d}.jsonl"
+            run_dir / "oracle" / f"env{index:03d}-instance{instance:03d}.jsonl"
         )
         trajectory_path = (
-            run_dir
-            / "trajectory"
-            / f"env{index:03d}-instance{instance:03d}.jsonl"
+            run_dir / "trajectory" / f"env{index:03d}-instance{instance:03d}.jsonl"
         )
         return ShiftedEnv(env, schedule, oracle_path, trajectory_path)
 
@@ -97,13 +93,11 @@ def detector_config_from_file(path: Path) -> DetectorConfig:
     return DetectorConfig(**raw)
 
 
-
 def shadow_config_from_file(path: Path) -> ShadowConfig:
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or set(raw) != set(SHADOW_CONFIG_FIELDS):
         raise ValueError(
-            "shadow config must contain exactly: "
-            + ", ".join(SHADOW_CONFIG_FIELDS)
+            "shadow config must contain exactly: " + ", ".join(SHADOW_CONFIG_FIELDS)
         )
     return ShadowConfig(**raw)
 
@@ -112,8 +106,7 @@ def router_config_from_file(path: Path) -> RouterConfig:
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or set(raw) != set(ROUTER_CONFIG_FIELDS):
         raise ValueError(
-            "adapter config must contain exactly: "
-            + ", ".join(ROUTER_CONFIG_FIELDS)
+            "adapter config must contain exactly: " + ", ".join(ROUTER_CONFIG_FIELDS)
         )
     config = RouterConfig(**raw)
     if config.top_k > 2:
@@ -144,6 +137,7 @@ def patch_upstream_make_replay(
 
     module.make_replay = make_replay
 
+
 def patch_upstream_make_agent(
     module: Any,
     agent_module: Any,
@@ -154,6 +148,7 @@ def patch_upstream_make_agent(
     trainable_adapters: bool = False,
     adapter_config: TrainableAdapterConfig | None = None,
     shadow_config: ShadowConfig | None = None,
+    latent_artifact_dir: Path | None = None,
 ) -> None:
     original_make_agent = module.make_agent
     original_agent_class = agent_module.Agent
@@ -161,6 +156,7 @@ def patch_upstream_make_agent(
         original_agent_class,
         include_adapter_spaces=router_config is not None,
         adapter_capacity=router_config.capacity if router_config else 8,
+        latent_enabled=latent_artifact_dir is not None,
     )
 
     def make_agent(config: Any) -> DetectingAgent:
@@ -194,6 +190,7 @@ def patch_upstream_make_agent(
             adapter_dir=adapter_dir,
             trainable_adapters=trainable_adapters,
             shadow_config=shadow_config,
+            latent_artifact_dir=latent_artifact_dir,
         )
 
     module.make_agent = make_agent
@@ -206,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--detector-config", type=Path)
     parser.add_argument("--shadow-config", type=Path)
+    parser.add_argument("--latent-artifact-dir", type=Path)
     parser.add_argument("--adapter-config", type=Path)
     parser.add_argument("--trainable-adapters", action="store_true")
     parser.add_argument("--boundary-replay", action="store_true")
@@ -220,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("trainable adapters require --adapter-config")
     if args.shadow_config is not None and args.detector_config is None:
         parser.error("shadow reference requires --detector-config")
+    if args.latent_artifact_dir is not None and args.detector_config is None:
+        parser.error("latent artifact export requires --detector-config")
     upstream = args.upstream.resolve()
     require_verified_upstream(upstream)
     schedule_config = json.loads(args.schedule.read_text(encoding="utf-8"))
@@ -232,11 +232,13 @@ def main(argv: list[str] | None = None) -> int:
         detector_config = detector_config_from_file(args.detector_config.resolve())
         shadow_config = (
             shadow_config_from_file(args.shadow_config.resolve())
-            if args.shadow_config is not None else None
+            if args.shadow_config is not None
+            else None
         )
         router_config = (
             router_config_from_file(args.adapter_config.resolve())
-            if args.adapter_config is not None else None
+            if args.adapter_config is not None
+            else None
         )
         agent_module = importlib.import_module("dreamerv3.agent")
         patch_upstream_make_agent(
@@ -248,6 +250,11 @@ def main(argv: list[str] | None = None) -> int:
             adapter_dir=run_dir / "adapter" if router_config is not None else None,
             trainable_adapters=args.trainable_adapters,
             shadow_config=shadow_config,
+            latent_artifact_dir=(
+                args.latent_artifact_dir.resolve()
+                if args.latent_artifact_dir is not None
+                else None
+            ),
         )
         if args.boundary_replay:
             patch_upstream_make_replay(

@@ -31,10 +31,13 @@ class LatentTransitionRecord:
 class LatentTransitionWriter:
     """Append validated latent records to an oracle-free JSONL artifact."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, overwrite: bool = False) -> None:
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.touch(exist_ok=False)
+        if overwrite:
+            self.path.write_text("", encoding="utf-8")
+        else:
+            self.path.touch(exist_ok=False)
         self._previous_step: int | None = None
         self._closed = False
 

@@ -109,3 +109,12 @@ def test_writer_rejects_non_monotonic_records(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="monotonic"):
         writer.write(item)
+
+
+def test_writer_overwrite_mode_truncates_existing_artifact(tmp_path: Path) -> None:
+    path = tmp_path / "written.jsonl"
+    path.write_text("stale\n", encoding="utf-8")
+
+    LatentTransitionWriter(path, overwrite=True)
+
+    assert path.read_text(encoding="utf-8") == ""
